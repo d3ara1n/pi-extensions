@@ -47,8 +47,8 @@ import {
   deriveRunState,
   ensureElapsedTimer,
   isTerminalState,
+  formatDelegateInput,
   formatFallback,
-  formatInheritedConversationInput,
   formatDisplayItem,
   formatTimePart,
   formatUsageStats,
@@ -307,34 +307,12 @@ export const renderBackgroundDelegateResult: RenderResultFn = (result, { expande
 
   if (!expanded) return collapsedText(summaryLine);
 
-  // Expanded: full input — reference files, context/inheritance metadata, task text.
   const container = new Container();
   container.addChild(new Text(summaryLine, 0, 0));
   container.addChild(new Spacer(1));
-  if (details.files) {
-    for (const f of details.files) {
-      container.addChild(new Text(fg("dim", `@${f}`), 0, 0));
-    }
+  for (const line of formatDelegateInput(details)) {
+    container.addChild(new Text(fg("dim", line), 0, 0));
   }
-  if (details.context) {
-    container.addChild(new Text(fg("dim", `ctx ${details.context.length} chars`), 0, 0));
-  }
-  if (details.inheritConversation) {
-    container.addChild(
-      new Text(
-        fg(
-          "dim",
-          formatInheritedConversationInput(
-            details.inheritedConversationChars ?? 0,
-            details.inheritedConversationTruncated === true,
-          ),
-        ),
-        0,
-        0,
-      ),
-    );
-  }
-  container.addChild(new Text(fg("dim", details.task), 0, 0));
   return container;
 };
 

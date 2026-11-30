@@ -39,10 +39,26 @@ export function formatTokens(count: number): string {
   return `${(count / 1000000).toFixed(1)}M`;
 }
 
-/** Safe TUI label for inherited-conversation input; never includes transcript text. */
-export function formatInheritedConversationInput(chars: number, truncated: boolean): string {
-  if (chars === 0) return "conversation inherited · empty";
-  return `conversation ${chars} chars${truncated ? " · truncated" : ""}`;
+/** Expanded delegate input rows, with context and inherited conversation summarized as metadata. */
+export function formatDelegateInput(
+  input: Pick<
+    SubagentResult,
+    "task" | "files" | "context" | "inheritConversation" | "inheritedConversationChars" | "inheritedConversationTruncated"
+  >,
+): string[] {
+  const lines = (input.files ?? []).map((file) => `@${file}`);
+  if (input.context) lines.push(`ctx ${input.context.length} chars`);
+  if (input.inheritConversation) {
+    const chars = input.inheritedConversationChars ?? 0;
+    if (chars === 0) {
+      lines.push("conversation inherited · empty");
+    } else {
+      const suffix = input.inheritedConversationTruncated === true ? " · truncated" : "";
+      lines.push(`conversation ${chars} chars${suffix}`);
+    }
+  }
+  lines.push(input.task);
+  return lines;
 }
 
 /**

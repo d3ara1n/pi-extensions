@@ -14,8 +14,8 @@ import {
   collapsedText,
   contentText,
   ensureElapsedTimer,
+  formatDelegateInput,
   formatFallback,
-  formatInheritedConversationInput,
   formatDisplayItem,
   formatTimePart,
   formatUsageStats,
@@ -109,33 +109,10 @@ export const renderDelegateResult: RenderResultFn = (result, { expanded }, theme
       container.addChild(new Text(fallbackLine, 0, 0));
     }
 
-    // Input block: reference files + context/inherited-conversation metadata
-    // + task full text, grouped without inner spacing (all subagent input).
     container.addChild(new Spacer(1));
-    if (r.files) {
-      for (const f of r.files) {
-        container.addChild(new Text(theme.fg("dim", `@${f}`), 0, 0));
-      }
+    for (const line of formatDelegateInput(r)) {
+      container.addChild(new Text(theme.fg("dim", line), 0, 0));
     }
-    if (r.context) {
-      container.addChild(new Text(theme.fg("dim", `ctx ${r.context.length} chars`), 0, 0));
-    }
-    if (r.inheritConversation) {
-      container.addChild(
-        new Text(
-          theme.fg(
-            "dim",
-            formatInheritedConversationInput(
-              r.inheritedConversationChars ?? 0,
-              r.inheritedConversationTruncated === true,
-            ),
-          ),
-          0,
-          0,
-        ),
-      );
-    }
-    container.addChild(new Text(theme.fg("dim", r.task), 0, 0));
 
     // Activity stream (shown while running and after completion).
     container.addChild(new Spacer(1));

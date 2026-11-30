@@ -22,7 +22,7 @@ import {
   previewArgs,
   truncateOutput,
   formatTokens,
-  formatInheritedConversationInput,
+  formatDelegateInput,
   formatUsageStats,
   effectiveTimeout,
   elapsedSeconds,
@@ -367,15 +367,25 @@ describe("truncateOutput", () => {
   });
 });
 
-// ── inherited-conversation input metadata ──
-describe("formatInheritedConversationInput", () => {
-  test("formats delivered chars, truncation, and empty inheritance", () => {
-    assert.equal(formatInheritedConversationInput(42, false), "conversation 42 chars");
-    assert.equal(
-      formatInheritedConversationInput(50_000, true),
-      "conversation 50000 chars · truncated",
+describe("formatDelegateInput", () => {
+  test("shows the task and files, and summarizes context and inherited conversation", () => {
+    const task = "Review the renderers";
+    const inherited = { task, inheritConversation: true };
+    assert.deepEqual(
+      formatDelegateInput({
+        ...inherited,
+        files: ["render.ts"],
+        context: "private context",
+        inheritedConversationChars: 50_000,
+        inheritedConversationTruncated: true,
+      }),
+      ["@render.ts", "ctx 15 chars", "conversation 50000 chars · truncated", task],
     );
-    assert.equal(formatInheritedConversationInput(0, false), "conversation inherited · empty");
+    assert.deepEqual(
+      formatDelegateInput({ ...inherited, inheritedConversationChars: 42 }),
+      ["conversation 42 chars", task],
+    );
+    assert.deepEqual(formatDelegateInput(inherited), ["conversation inherited · empty", task]);
   });
 });
 

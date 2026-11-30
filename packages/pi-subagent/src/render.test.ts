@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Component } from "@earendil-works/pi-tui";
 import { renderBackgroundDelegateCall, renderBackgroundDelegateResult, renderWaitResult, renderCheckResult } from "./render-async.ts";
 import { renderDelegateCall, renderDelegateResult } from "./render.ts";
 import type { SubagentResult } from "./types.ts";
@@ -51,7 +52,7 @@ const theme = {
   bold: (text: string) => text,
 } as any;
 
-function rendered(component: { render(width: number): string[] }): string {
+function rendered(component: Pick<Component, "render">): string {
   return component
     .render(200)
     .map((line) => line.trimEnd())

@@ -1,6 +1,6 @@
 {
   "name": "@d3ara1n/pi-provider-agnes",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "type": "module",
   "description": "Agnes AI provider for pi — pay-as-you-go and Agent Plan with chat and System One decision models",
   "homepage": "https://github.com/d3ara1n/pi-extensions/tree/main/packages/pi-provider-agnes#readme",

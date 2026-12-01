@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@d3ara1n/pi-provider-unisound)](https://www.npmjs.com/package/@d3ara1n/pi-provider-unisound) [![npm downloads](https://img.shields.io/npm/dm/@d3ara1n/pi-provider-unisound)](https://www.npmjs.com/package/@d3ara1n/pi-provider-unisound) [![license](https://img.shields.io/npm/l/@d3ara1n/pi-provider-unisound)](https://www.npmjs.com/package/@d3ara1n/pi-provider-unisound)
 
-Unisound (云知声) MaaS provider for [Pi Coding Agent](https://pi.dev) — registers the full platform model catalog (U2 family plus hosted DeepSeek, Doubao, Hunyuan, MiMo, GLM, Kimi, MiniMax and Qwen models) via the platform's OpenAI-compatible API.
+Unisound (云知声) MaaS provider for [Pi Coding Agent](https://pi.dev) — registers separate pay-as-you-go and Token Plan model catalogs via the platform's OpenAI-compatible API.
 
 ## Providers
 
@@ -17,12 +17,9 @@ Both channels share the endpoint `https://maas-api.unisound.com/v1`. The keys ar
 
 ## Models
 
-The catalog covers the full platform model set — both channels expose the
-same models and differ only in billing (permissions live on the API key).
-It is **refreshed from the live API** (`GET /v1/models`) when the cached
-snapshot is stale — at most once every 4 hours, matching pi's built-in
-catalog cadence — so newly published models appear without a plugin
-update:
+Each channel **refreshes its own catalog** from `GET /v1/models`. The same
+base URL can return different lists for pay-as-you-go and Token Plan keys.
+The lists may also vary with account access.
 
 - **Network refresh**: each registration fetches the live catalog with its
   own key during interactive startup when the persisted snapshot is older
@@ -36,10 +33,14 @@ update:
   endpoint and fall back to the shipped specs per model id; models new to
   the catalog get conservative family defaults (text-only input, on/off
   thinking).
-- **Fallback**: the shipped spec table is used until the first
-  successful network refresh (or while the API is unreachable).
+- **Fallback**: only when there is no cached or live catalog, use the
+  channel's shipped IDs. Pay-as-you-go defaults to the full known catalog.
+  Token Plan defaults to `u2-flash`, `u2-med`, and `u2-radimed`. These
+  lists do not filter models returned by a live refresh.
+- **API selection**: Token Plan uses Responses for those three models.
+  Other combinations use Chat Completions.
 
-### Reasoning families (shipped specs)
+### Chat Completions reasoning settings (shipped specs)
 
 | Family | Thinking levels |
 |---|---|
@@ -56,17 +57,14 @@ update:
 | MiniMax M2.5 | always on (cannot disable) |
 | others | on/off (`thinking.type`) — levels unverified |
 
-`u2-radimed` (medical imaging) left the live catalog in 2026-10 and returned
-2026-11; it is registered without thinking (the API cannot enable it for this
-model). Pay-as-you-go U2 pricing is in [Pricing](#pricing); every model on the
-and was removed (2026-10); it re-registers automatically if it returns.
-Pay-as-you-go U2 pricing is in [Pricing](#pricing); every model on the
-Token Plan and unpublished-price third-party models cost 0.
+`u2-radimed` is registered without thinking. Pay-as-you-go U2 pricing is
+in [Pricing](#pricing); Token Plan models and third-party models without
+published prices have zero cost estimates in pi.
 
 ## Compatibility
 
-- **Thinking** is on by default on the U2 models: `u2-flash` and `u2-med` can toggle it, `u2` always reasons, and `u2-radimed` never does. `u2-flash` ignores `reasoning_effort` (re-verified live), so only on/off is offered for it.
-- **Reasoning effort** applies to `u2-med` and the plan-hosted models: `u2-med` exposes off / low / medium / high, `glm-5.2` exposes off / high / max, and `kimi-k3` is always-on with low / high / max. Gateway alias levels (e.g. `minimal` → `low` on `u2-med`) are hidden.
+- **Thinking**: Chat Completions uses `thinking.type` for the U2 toggle; Responses sends `reasoning.effort`. `u2-flash` exposes off / high, `u2-med` exposes off / low / medium / high, and `u2-radimed` does not offer reasoning options.
+- **Reasoning effort**: `glm-5.2` exposes off / high / max, and `kimi-k3` is always on with low / high / max. Gateway alias levels (e.g. `minimal` → `low` on `u2-med`) are hidden.
 - **Image input**: `u2-flash` is text-only; `u2-med` and `u2-radimed` accept images.
 - **Context overflow** errors match pi's built-in patterns, so auto-compaction works. Declared context windows are conservative, so pi compacts before the gateway rejects an oversized request.
 - **Caching**: the API reports cache-hit tokens, which pi shows as cache-read tokens in the cost estimate.
@@ -125,7 +123,7 @@ Note that model access is scoped per key — a key without permission for a mode
 
 ## Dependencies
 
-None — this is a standalone provider with no pi-extension dependencies. It uses pi's built-in `openai-completions` streaming.
+None — this is a standalone provider with no pi-extension dependencies. It uses pi's built-in Responses and Chat Completions transports.
 
 ## Usage Quota Reporting
 

@@ -4,16 +4,13 @@
  * Registers two Unisound (云知声) MaaS providers covering both billing
  * channels, each an independent complete pi-ai `Provider` (the canonical
  * form for extensions that own discovery and stored credentials), both
- * delegating streaming to pi's built-in openai-completions transport:
+ * delegating streaming to pi's built-in OpenAI-compatible transports:
  *
  *  - `unisound`       — pay-as-you-go (maas-api.unisound.com/v1)
  *  - `unisound-plan`  — Token Plan subscription
  *
- * Both channels expose the SAME platform model set — they differ only in
- * billing, not in model entitlement (permissions live on the key: a
- * u2-flash-only trial key simply cannot call the other models). Token Plan
- * keys are dedicated (not interchangeable with pay-as-you-go keys) and may
- * only be used inside coding tools — not for non-coding automation.
+ * Model catalogs can differ by channel, even on the same base URL. Token
+ * Plan keys are dedicated and may only be used inside coding tools.
  *
  * Authentication is pi-ai's standard `envApiKeyAuth`: a stored `/login`
  * credential owns the channel; the ambient `UNISOUND_API_KEY` /
@@ -24,11 +21,14 @@
  * The model catalog is refreshed from the live API (`GET /v1/models`) when
  * the persisted snapshot is stale (4-hour window, matching pi's built-in
  * remote catalog) and restored from the snapshot on offline startups; `pi
- * update --models` forces an immediate refresh. The endpoint returns the
- * platform-wide listing regardless of key permissions (verified live), so
- * the catalog is taken as-is. `context_window` / `max_output` come from the
- * catalog; modalities, thinking behavior and pricing are not exposed by the
- * endpoint and fall back to the shipped specs below per model id.
+ * update --models` forces an immediate refresh. Each channel uses its own
+ * catalog as returned; the shipped ID lists are only for offline fallback.
+ * `context_window` and `max_output` come from the catalog when available.
+ *
+ * The tested Token Plan key lists U2 Flash, U2 Med and U2 RadiMed. All three
+ * completed Responses streams. U2 Flash also passed a two-turn tool call
+ * through pi. Pay-as-you-go remains on Chat Completions: an unpaid balance
+ * prevented Responses verification with that key.
  *
  * Compat: `u2-flash` was verified against the live API (see README and
  * ../../PROVIDER.md; re-checked 2026-09-30 after the U2-Flash release, and
@@ -49,6 +49,7 @@ import {
 	envApiKeyAuth,
 	type Model,
 	type OpenAICompletionsCompat,
+	type OpenAIResponsesCompat,
 	type Provider,
 	type ProviderStreamOptions,
 	type RefreshModelsContext,
@@ -56,7 +57,9 @@ import {
 } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/compat";
 
-type ChatModel = Model<"openai-completions">;
+type ChatApi = "openai-completions" | "openai-responses";
+type ChatModel = Model<ChatApi>;
+type Channel = "payg" | "plan";
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -90,6 +93,12 @@ const UNISOUND_COMPAT: OpenAICompletionsCompat = {
 	supportsReasoningEffort: false,
 	maxTokensField: "max_tokens",
 	thinkingFormat: "deepseek",
+};
+
+const RESPONSES_COMPAT: OpenAIResponsesCompat = {
+	supportsDeveloperRole: false,
+	promptCacheKeyMode: "disabled",
+	supportsLongCacheRetention: false,
 };
 
 // Models without effort levels: reasoning toggles on/off, nothing between.
@@ -222,8 +231,7 @@ const QWEN38_COMPAT: OpenAICompletionsCompat = {
 
 // ── Model specs ───────────────────────────────────────────────────────────
 //
-// One shared spec table for both channels (same platform model set,
-// verified against `GET /v1/models` 2026-11-06 — 30 models). Third-party
+// One shared spec table for both channels. Third-party
 // model-level truth (modalities, thinking levels) is cross-referenced from
 // pi's built-in catalog entries and the platform docs' per-model tables
 // per ../../PROVIDER.md; entries without a usable reference default to the
@@ -269,7 +277,7 @@ const MODEL_SPECS: Record<string, ModelSpec> = {
 		reasoning: true,
 		input: ["text"],
 		contextWindow: 1_048_576,
-		maxTokens: 131_072,
+		maxTokens: 262_144,
 		thinkingLevelMap: THINKING_TOGGLE,
 		compat: UNISOUND_COMPAT,
 	},
@@ -577,25 +585,37 @@ const MODEL_SPECS: Record<string, ModelSpec> = {
 	},
 };
 
-function channelCost(channel: "payg" | "plan", id: string) {
+// The pay-as-you-go snapshot currently includes every model in the spec table.
+// These lists are only used when there is no cached or live channel catalog.
+const PLAN_FALLBACK_IDS = ["u2-flash", "u2-med", "u2-radimed"] as const;
+const FALLBACK_IDS: Record<Channel, readonly string[]> = {
+	payg: Object.keys(MODEL_SPECS),
+	plan: PLAN_FALLBACK_IDS,
+};
+const PLAN_RESPONSES_IDS: ReadonlySet<string> = new Set(PLAN_FALLBACK_IDS);
+
+function channelCost(channel: Channel, id: string) {
 	return channel === "plan" ? PLAN_COST : (PAYG_COSTS[id] ?? ZERO_COST);
 }
 
-function buildModels(channel: "payg" | "plan"): ChatModel[] {
-	return Object.entries(MODEL_SPECS).map(([id, spec]) => ({
-		id,
-		provider: channel === "plan" ? "unisound-plan" : "unisound",
-		api: "openai-completions" as const,
-		baseUrl: BASE_URL,
-		name: spec.name,
-		reasoning: spec.reasoning,
-		input: spec.input,
-		cost: channelCost(channel, id),
-		contextWindow: spec.contextWindow,
-		maxTokens: spec.maxTokens,
-		...(spec.thinkingLevelMap ? { thinkingLevelMap: spec.thinkingLevelMap } : {}),
-		...(spec.compat ? { compat: spec.compat } : {}),
-	}));
+function modelWire(channel: Channel, id: string, reasoning: boolean): Pick<ChatModel, "api" | "compat" | "thinkingLevelMap"> {
+	const spec = KNOWN_SPECS.get(id);
+	if (channel === "plan" && PLAN_RESPONSES_IDS.has(id)) {
+		// Responses expects reasoning.effort rather than Chat Completions' thinking.type.
+		const levels: ThinkingLevelMap = id === "u2-flash"
+			? { ...THINKING_TOGGLE, off: "none", high: "high" }
+			: { ...THINKING_EFFORT_LOW_MEDIUM_HIGH, off: "none" };
+		return { api: "openai-responses", compat: RESPONSES_COMPAT, thinkingLevelMap: reasoning ? levels : undefined };
+	}
+	return {
+		api: "openai-completions",
+		compat: spec?.compat ?? UNISOUND_COMPAT,
+		thinkingLevelMap: reasoning ? (spec?.thinkingLevelMap ?? THINKING_TOGGLE) : undefined,
+	};
+}
+
+function buildModels(channel: Channel): ChatModel[] {
+	return FALLBACK_IDS[channel].map((id) => remoteToChatModel({ id }, channel));
 }
 
 // ── Remote catalog ────────────────────────────────────────────────────────
@@ -614,22 +634,21 @@ const KNOWN_SPECS = new Map(Object.entries(MODEL_SPECS));
 const DEFAULT_CONTEXT_WINDOW = 262_144;
 const DEFAULT_MAX_TOKENS = 65_536;
 
-function remoteToChatModel(model: RemoteModel, channel: "payg" | "plan"): ChatModel {
+function remoteToChatModel(model: RemoteModel, channel: Channel): ChatModel {
 	const known = KNOWN_SPECS.get(model.id);
+	const reasoning = known?.reasoning ?? true;
 	return {
 		id: model.id,
 		provider: channel === "plan" ? "unisound-plan" : "unisound",
-		api: "openai-completions",
 		baseUrl: BASE_URL,
 		name: model.name || known?.name || model.id,
-		reasoning: known?.reasoning ?? true,
+		reasoning,
 		input: known?.input ?? ["text"],
 		cost: channelCost(channel, model.id),
 		contextWindow:
 			typeof model.context_window === "number" ? model.context_window : (known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW),
 		maxTokens: typeof model.max_output === "number" ? model.max_output : (known?.maxTokens ?? DEFAULT_MAX_TOKENS),
-		...(known?.thinkingLevelMap ? { thinkingLevelMap: known.thinkingLevelMap } : { thinkingLevelMap: THINKING_TOGGLE }),
-		...(known?.compat ? { compat: known.compat } : { compat: UNISOUND_COMPAT }),
+		...modelWire(channel, model.id, reasoning),
 	};
 }
 
@@ -643,7 +662,7 @@ function isOwnChatModel(raw: unknown, providerId: string): raw is ChatModel {
 	const m = raw as Record<string, unknown>;
 	return (
 		m.provider === providerId &&
-		m.api === "openai-completions" &&
+		(m.api === "openai-completions" || m.api === "openai-responses") &&
 		(m.type === undefined || m.type === "chat") &&
 		typeof m.id === "string" &&
 		m.id !== ""
@@ -682,7 +701,7 @@ interface ChannelOptions {
 	id: string;
 	name: string;
 	apiKeyEnv: string;
-	channel: "payg" | "plan";
+	channel: Channel;
 }
 
 /**
@@ -702,11 +721,11 @@ interface ChannelOptions {
  *   the live list. On failure throw — pi keeps the previous list and
  *   reports the failed provider.
  */
-function makeChannelProvider(channel: ChannelOptions): Provider<"openai-completions"> {
+function makeChannelProvider(channel: ChannelOptions): Provider<ChatApi> {
 	let dynamicModels: readonly ChatModel[] | undefined;
 	const baseline = buildModels(channel.channel);
 
-	const provider: Provider<"openai-completions"> = {
+	const provider: Provider<ChatApi> = {
 		id: channel.id,
 		name: channel.name,
 		baseUrl: BASE_URL,
@@ -719,7 +738,11 @@ function makeChannelProvider(channel: ChannelOptions): Provider<"openai-completi
 			const stored = context.stored;
 			const restored = (stored?.models ?? [])
 				.filter((m) => isOwnChatModel(m, channel.id))
-				.map((m) => ({ ...m, cost: channelCost(channel.channel, m.id) }));
+				.map((m) => ({
+					...m,
+					cost: channelCost(channel.channel, m.id),
+					...modelWire(channel.channel, m.id, m.reasoning),
+				}));
 			const usable = restored.length > 0;
 			if (
 				stored &&
@@ -748,9 +771,7 @@ function makeChannelProvider(channel: ChannelOptions): Provider<"openai-completi
 			const remote = await fetchRemoteCatalog(context.signal, apiKey, channel.id);
 			if (context.signal.aborted) return;
 
-			// The endpoint lists the platform catalog regardless of key
-			// permissions — taken as-is (catalog is authoritative). Every entry
-			// is a chat model today; a future non-chat entry would need a filter.
+			// Use the channel's returned IDs without filtering through the offline preset.
 			const models = remote.map((m) => remoteToChatModel(m, channel.channel));
 			if (models.length === 0) {
 				// A chat-empty catalog is almost certainly an API anomaly; rejecting

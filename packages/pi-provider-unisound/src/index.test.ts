@@ -118,7 +118,7 @@ async function withFetchStub(response: unknown, run: () => Promise<void>): Promi
 	}
 }
 
-test("registers two independent complete providers with channel-specific costs", () => {
+test("registers two independent providers with channel-specific offline catalogs and APIs", () => {
 	const providers = registeredProviders();
 	const payg = providers["unisound"]!;
 	const plan = providers["unisound-plan"]!;
@@ -132,11 +132,15 @@ test("registers two independent complete providers with channel-specific costs",
 	const planFlash = plan.getModels().find((m) => m.id === "u2-flash")!;
 	assert.deepEqual(planFlash.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
-	// Same platform model set on both channels, stamped per channel.
+	// The tested plan key exposes three of the pay-as-you-go models.
 	assert.deepEqual(
-		payg.getModels().map((m) => m.id).sort(),
 		plan.getModels().map((m) => m.id).sort(),
+		["u2-flash", "u2-med", "u2-radimed"],
 	);
+	assert.ok(payg.getModels().some((m) => m.id === "kimi-k3"));
+	for (const model of payg.getModels()) assert.equal(model.api, "openai-completions");
+	for (const model of plan.getModels()) assert.equal(model.api, "openai-responses");
+	assert.equal(planFlash.thinkingLevelMap?.off, "none");
 	for (const model of payg.getModels()) assert.equal(model.provider, "unisound");
 	for (const model of plan.getModels()) assert.equal(model.provider, "unisound-plan");
 });
@@ -185,7 +189,12 @@ test("network phase maps the catalog with channel costs and publishes a snapshot
 	const plan = makeRefreshContext({ allowNetwork: true });
 	await withFetchStub(LIVE_CATALOG, () => providers["unisound-plan"]!.refreshModels!(plan.context));
 	const planModels = plan.publications.at(-1)!.persist!.models as ModelLike[];
-	assert.equal(planModels.find((m) => m.id === "u2-flash")!.cost.input, 0);
+	const planFlash = planModels.find((m) => m.id === "u2-flash")!;
+	assert.equal(planFlash.cost.input, 0);
+	assert.equal(planFlash.api, "openai-responses");
+	// Offline IDs must not suppress newly offered models.
+	assert.equal(planModels.find((m) => m.id === "kimi-k3")?.api, "openai-completions");
+	assert.ok(planModels.some((m) => m.id === "future-model-x"));
 	for (const model of planModels) assert.equal(model.provider, "unisound-plan");
 });
 
@@ -200,6 +209,7 @@ test("restore phase re-resolves channel costs from the shipped table", async () 
 	});
 	await providers["unisound-plan"]!.refreshModels!(stale.context);
 	assert.deepEqual(providers["unisound-plan"]!.getModels()[0]!.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+	assert.equal(providers["unisound-plan"]!.getModels()[0]!.api, "openai-responses");
 
 	// A payg snapshot with a stale zero cost picks the PAYG table back up.
 	const payg = makeRefreshContext({

@@ -5,6 +5,7 @@ import register from "./index.ts";
 
 interface ModelLike {
 	id: string;
+	type?: string;
 	provider: string;
 	api: string;
 	baseUrl: string;
@@ -48,6 +49,8 @@ interface ProviderLike {
 		};
 	};
 	getModels(): ModelLike[];
+	getAllModels(): ModelLike[];
+	classify?: unknown;
 	refreshModels?: (context: RefreshContextLike) => Promise<void>;
 }
 
@@ -80,8 +83,12 @@ function makeRefreshContext(overrides: Partial<RefreshContextLike> = {}) {
 
 const LIVE_CATALOG = {
 	data: [
-		{ id: "agnes-2.5-flash" },
-		{ id: "agnes-3.0-flash" },
+		{ id: "agnes-2.5-flash", supported_endpoint_types: ["openai"] },
+		{ id: "agnes-3.0-flash", supported_endpoint_types: ["openai"] },
+		{ id: "agnes-3.0-pro", supported_endpoint_types: ["openai"] },
+		{ id: "agnes-sys1-1.0", supported_endpoint_types: ["systemone"] },
+		{ id: "agnes-future-decision", supported_endpoint_types: ["systemone"] },
+		{ id: "agnes-unsupported", supported_endpoint_types: ["other"] },
 		{ id: "agnes-9-future" }, // unknown id → family defaults
 		{ id: "agnes-image-pro" }, // image generation → excluded
 		{ id: "agnes-video-pro" }, // video generation → excluded
@@ -122,15 +129,16 @@ test("registers two independent complete providers over the same catalog", () =>
 		assert.equal(typeof provider.refreshModels, "function");
 		const models = provider.getModels();
 		assert.ok(models.length > 0);
-		assert.ok(models.some((m) => m.id === "agnes-3.0-flash-max"));
+		assert.ok(!models.some((m) => m.id === "agnes-3.0-flash-max"));
+		assert.equal(typeof provider.classify, "function");
 		// Baseline entries are stamped per channel.
 		for (const model of models) {
 			assert.equal(model.provider, id);
-			assert.equal(model.api, "openai-completions");
+			assert.equal(model.api, model.id === "agnes-3.0-flash" ? "openai-responses" : "openai-completions");
 		}
 	}
 	assert.equal(providers["agnes"]!.name, "Agnes AI");
-	assert.equal(providers["agnes-plan"]!.name, "Agnes AI (Token Plan)");
+	assert.equal(providers["agnes-plan"]!.name, "Agnes AI (Agent Plan)");
 });
 
 test("each channel resolves its own ambient env var and skips silently when unconfigured", async () => {
@@ -168,7 +176,7 @@ test("offline phase without a stored catalog keeps the baseline list", async () 
 	const { context, publications } = makeRefreshContext();
 	await provider.refreshModels!(context);
 	assert.equal(publications.length, 0);
-	assert.ok(provider.getModels().some((m) => m.id === "agnes-2.5-flash"));
+	assert.ok(provider.getModels().some((m) => m.id === "agnes-3.0-flash"));
 });
 
 test("offline phase restores only this channel's persisted entries", async () => {
@@ -178,14 +186,17 @@ test("offline phase restores only this channel's persisted entries", async () =>
 	});
 	await providers["agnes-plan"]!.refreshModels!(context);
 	// Unusable snapshot: baseline restored in memory and the entry dropped.
-	assert.deepEqual(providers["agnes-plan"]!.getModels().map((m) => m.id).sort(), ["agnes-2.0-flash", "agnes-2.5-flash", "agnes-2.5-pro", "agnes-2.5-pro-alpha", "agnes-2.5-pro-beta", "agnes-3.0-flash", "agnes-3.0-flash-max"]);
+	assert.deepEqual(
+		providers["agnes-plan"]!.getModels().map((m) => m.id).sort(),
+		["agnes-2.5-pro", "agnes-2.5-pro-beta", "agnes-2.5-pro-theta", "agnes-3.0-flash", "agnes-3.0-pro"],
+	);
 
 	const own = makeRefreshContext({ stored: { models: [storedChatModel("agnes-plan")], checkedAt: Date.now() } });
 	await providers["agnes-plan"]!.refreshModels!(own.context);
 	assert.deepEqual(providers["agnes-plan"]!.getModels().map((m) => m.id), ["agnes-2.5-pro"]);
 });
 
-test("network phase maps ids-only catalogs with shipped-spec preference", async () => {
+test("network phase separates chat and classifiers and excludes retired or unsupported IDs", async () => {
 	const { "agnes-plan": provider } = registeredProviders();
 	const { context, publications } = makeRefreshContext({ allowNetwork: true });
 	await withFetchStub(LIVE_CATALOG, () => provider.refreshModels!(context));
@@ -194,24 +205,49 @@ test("network phase maps ids-only catalogs with shipped-spec preference", async 
 	const persisted = persist!.models as ModelLike[];
 	assert.deepEqual(
 		persisted.map((m) => m.id).sort(),
-		["agnes-2.5-flash", "agnes-3.0-flash", "agnes-9-future"],
+		["agnes-3.0-flash", "agnes-3.0-pro", "agnes-9-future", "agnes-future-decision", "agnes-sys1-1.0"],
 	);
 	for (const model of persisted) {
 		assert.equal(model.provider, "agnes-plan");
 		assert.equal(model.baseUrl, "https://apihub.agnes-ai.com/v1");
 	}
 	// Known id: shipped specs fill every omitted field.
-	const flash = persisted.find((m) => m.id === "agnes-2.5-flash")!;
-	assert.equal(flash.name, "Agnes 2.5 Flash");
-	assert.equal(flash.contextWindow, 512_000);
-	assert.equal(flash.maxTokens, 65_500);
+	const flash = persisted.find((m) => m.id === "agnes-3.0-flash")!;
+	assert.equal(flash.name, "Agnes 3.0 Flash");
+	assert.equal(flash.api, "openai-responses");
 	assert.deepEqual(flash.input, ["text", "image"]);
-	assert.equal(flash.compat!.thinkingFormat, "qwen-chat-template");
+	assert.equal(persisted.find((m) => m.id === "agnes-3.0-pro")?.api, "openai-completions");
+	assert.deepEqual(
+		persisted.filter((m) => m.type === "classifier").map((m) => [m.id, m.api]),
+		[["agnes-sys1-1.0", "typesafe-system-one"], ["agnes-future-decision", "typesafe-system-one"]],
+	);
+	assert.deepEqual(provider.getModels().map((m) => m.id), ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-9-future"]);
 	// Unknown id: family defaults.
 	const future = persisted.find((m) => m.id === "agnes-9-future")!;
 	assert.equal(future.name, "agnes-9-future");
 	assert.equal(future.contextWindow, 262_144);
 	assert.equal(future.maxTokens, 65_536);
+});
+
+test("offline restore migrates legacy chat entries and keeps persisted classifiers", async () => {
+	const { agnes: provider } = registeredProviders();
+	const old = storedChatModel("agnes");
+	const { context } = makeRefreshContext({
+		stored: { models: [
+			{ ...old, id: "agnes-3.0-flash", name: "Agnes 3.0 Flash" },
+			{ ...old, id: "agnes-2.5-flash" },
+			{ ...old, id: "agnes-2.5-pro-alpha" },
+			{ ...old, id: "agnes-2.0-flash" },
+			{ ...old, id: "agnes-sys1-1.0" },
+			{ ...old, id: "agnes-future-decision", type: "classifier", api: "typesafe-system-one" },
+		] },
+	});
+	await provider.refreshModels!(context);
+	assert.deepEqual(provider.getModels().map((m) => [m.id, m.api]), [["agnes-3.0-flash", "openai-responses"]]);
+	assert.deepEqual(
+		provider.getAllModels().filter((m) => m.type === "classifier").map((m) => m.id),
+		["agnes-sys1-1.0", "agnes-future-decision"],
+	);
 });
 
 test("network phase fails fast when no API key credential is available", async () => {
@@ -263,11 +299,11 @@ test("network phase skips fetching while the persisted snapshot is fresh, force 
 	}
 });
 
-test("chat-empty catalogs are rejected so the previous list is kept", async () => {
+test("catalogs with no supported models are rejected so the previous list is kept", async () => {
 	const { agnes: provider } = registeredProviders();
 	const { context } = makeRefreshContext({ allowNetwork: true });
 	await assert.rejects(
 		() => withFetchStub({ data: [{ id: "agnes-image-pro" }, { id: "agnes-video-pro" }] }, () => provider.refreshModels!(context)),
-		/no chat models/,
+		/no supported models/,
 	);
 });

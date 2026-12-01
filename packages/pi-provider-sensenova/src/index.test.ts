@@ -153,10 +153,15 @@ test("registers a complete provider with baseline models, standard auth, and a r
 	assert.ok(models.some((model) => model.id === "kimi-k3"));
 	// Delisted models are gone from the shipped baseline.
 	assert.ok(!models.some((model) => model.id === "sensenova-6.7-flash-lite"));
+	assert.ok(!models.some((model) => model.id === "deepseek-v4-flash" || model.id === "glm-5.2"));
+	assert.equal(models.find((model) => model.id === "deepseek-flash")?.name, "DeepSeek V4.1 Flash");
+	assert.deepEqual(
+		models.filter((m) => m.api === "openai-responses").map((m) => m.id).sort(),
+		["deepseek-flash", "kimi-k3", "sensenova-6.8-flash-lite"],
+	);
 	// Baseline entries are stamped for this provider.
 	for (const model of models) {
 		assert.equal(model.provider, "sensenova-plan");
-		assert.equal(model.api, "openai-completions");
 		assert.equal(model.baseUrl, "https://token.sensenova.cn/v1");
 	}
 });
@@ -249,6 +254,47 @@ test("network phase maps the live catalog, filters image models, and publishes a
 	for (const model of provider.getModels()) {
 		assert.equal(model.provider, "sensenova-plan");
 	}
+});
+
+test("live and cached model metadata preserve the shipped API and model-specific thinking levels", async () => {
+	const provider = registeredProvider();
+	const { context, publications } = makeRefreshContext({ allowNetwork: true });
+	await withFetchStub(
+		{ data: [
+			{ id: "sensenova-6.8-flash-lite", context_length: 262_144 },
+			{ id: "deepseek-flash" },
+			{ id: "kimi-k3" },
+			{ id: "glm-5.3" },
+		] },
+		() => provider.refreshModels!(context),
+	);
+
+	const checkRouting = (models: readonly ModelLike[]) => {
+		assert.deepEqual(
+			models.filter((m) => m.api === "openai-responses").map((m) => m.id).sort(),
+			["deepseek-flash", "kimi-k3", "sensenova-6.8-flash-lite"],
+		);
+		const lite = models.find((m) => m.id === "sensenova-6.8-flash-lite")!;
+		assert.equal(lite.thinkingLevelMap?.off, "none");
+		assert.equal(lite.thinkingLevelMap?.medium, null);
+		assert.equal(lite.contextWindow, 262_144);
+		const glm = models.find((m) => m.id === "glm-5.3")!;
+		assert.equal(glm.api, "openai-completions");
+		assert.equal(glm.thinkingLevelMap?.off, null);
+		assert.equal(glm.thinkingLevelMap?.medium, null);
+		assert.equal(glm.thinkingLevelMap?.max, "max");
+	};
+	const live = publications.at(-1)!.persist!.models as ModelLike[];
+	checkRouting(live);
+
+	const stale = live.map((m) => ({
+		...m,
+		api: "openai-completions",
+		thinkingLevelMap: { off: "none", medium: "medium" },
+	}));
+	const restore = makeRefreshContext({ stored: { models: stale, checkedAt: Date.now() } });
+	await provider.refreshModels!(restore.context);
+	checkRouting(provider.getModels());
 });
 
 test("network phase fails fast when no API key credential is available", async () => {

@@ -22,7 +22,9 @@ The model catalog is **refreshed from the live SenseNova API** (`GET /v1/models`
 
 Image-generation models (e.g. `sensenova-u1.5-lite`, `sensenova-u1-fast`) are intentionally not registered — their output modality is image, not chat.
 
-The chat models run over an OpenAI-compatible chat/completions API — tool calling, streaming, and usage reporting are verified against the live API. Reasoning accepts only `low` / `medium` / `high` / `none`, so pi's `minimal` thinking level is not offered for these models. Exception: `glm-5.3` accepts only `low` / `high` / `max` and cannot turn thinking off, so it exposes exactly those three levels.
+`sensenova-6.8-flash-lite`, `deepseek-flash`, and `kimi-k3` use the Responses API and expose thinking as an on/off toggle.
+Other chat models use Chat Completions. They default to `low` / `medium` / `high` and off.
+`glm-5.3` supports only `low` / `high` / `max`, so thinking cannot be turned off.
 
 ## Installation
 
@@ -62,7 +64,7 @@ The Token Plan is currently in **free public beta** — no credit card required,
 
 ## Dependencies
 
-None — this is a standalone provider with no pi-extension dependencies. It uses pi's built-in `openai-completions` streaming.
+None — this is a standalone provider with no pi-extension dependencies. It uses pi's built-in Responses and Chat Completions transports.
 
 ## Usage Quota Reporting
 

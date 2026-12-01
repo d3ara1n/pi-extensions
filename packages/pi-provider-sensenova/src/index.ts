@@ -20,8 +20,10 @@
  * static `FALLBACK_MODELS` list below is only used until the first
  * successful network refresh (or when refresh keeps failing).
  *
- * Chat-completions models are registered; image-generation-only models are
- * filtered out via `output_modalities`.
+ * Only text-output models are registered. Responses is used for the models
+ * listed in SenseNova's Responses API reference. Flash Lite passed live
+ * streaming, thinking on/off, and tool replay with pi's transport; live
+ * probes for DeepSeek Flash and Kimi K3 were rate-limited.
  *
  * Usage quota/balance reporting is not yet implemented — SenseNova does not
  * currently expose a public quota or balance API. Free during public beta.
@@ -36,7 +38,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/compat";
 
-type ChatModel = Model<"openai-completions">;
+type ChatApi = "openai-completions" | "openai-responses";
+type ChatModel = Model<ChatApi>;
 
 // ── Constants ─────────────────────────────────────────────────────────────
 
@@ -79,6 +82,21 @@ const CHAT_COMPAT = {
 	supportsReasoningEffort: true, // required for thinkingLevelMap to emit reasoning_effort
 } as const;
 
+const RESPONSES_COMPAT = {
+	supportsDeveloperRole: false,
+	promptCacheKeyMode: "disabled",
+	supportsLongCacheRetention: false,
+} as const;
+
+// Responses supports the thinking toggle, not distinct effort levels.
+const RESPONSES_REASONING = {
+	off: "none",
+	minimal: null,
+	low: null,
+	medium: null,
+	high: "high",
+} as const;
+
 // Fallback catalog: used before the first network refresh succeeds and kept
 // whenever the live catalog cannot be fetched (offline, HTTP errors, aborts).
 const FALLBACK_MODELS: ChatModel[] = [
@@ -86,7 +104,7 @@ const FALLBACK_MODELS: ChatModel[] = [
 		// In the live catalog since 2026-10 (re-checked 2026-11-06).
 		id: "sensenova-6.8-flash-lite",
 		provider: PROVIDER_ID,
-		api: "openai-completions",
+		api: "openai-responses",
 		baseUrl: BASE_URL,
 		name: "SenseNova 6.8 Flash Lite",
 		reasoning: true,
@@ -94,8 +112,8 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 262_144,
 		maxTokens: 65_536,
-		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
+		thinkingLevelMap: RESPONSES_REASONING,
+		compat: RESPONSES_COMPAT,
 	},
 	{
 		// New in the live catalog (first seen 2026-11); same family contract
@@ -115,47 +133,19 @@ const FALLBACK_MODELS: ChatModel[] = [
 		compat: CHAT_COMPAT,
 	},
 	{
-		id: "deepseek-v4-flash",
-		provider: PROVIDER_ID,
-		api: "openai-completions",
-		baseUrl: BASE_URL,
-		name: "DeepSeek V4 Flash",
-		reasoning: true,
-		input: ["text"],
-		cost: ZERO_COST,
-		contextWindow: 1_048_576,
-		maxTokens: 65_536,
-		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
-	},
-	{
 		// New in the live catalog (first seen 2026-10).
 		id: "deepseek-flash",
 		provider: PROVIDER_ID,
-		api: "openai-completions",
+		api: "openai-responses",
 		baseUrl: BASE_URL,
-		name: "DeepSeek Flash",
+		name: "DeepSeek V4.1 Flash",
 		reasoning: true,
 		input: ["text"],
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
 		maxTokens: 65_536,
-		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
-	},
-	{
-		id: "glm-5.2",
-		provider: PROVIDER_ID,
-		api: "openai-completions",
-		baseUrl: BASE_URL,
-		name: "GLM-5.2",
-		reasoning: true,
-		input: ["text"],
-		cost: ZERO_COST,
-		contextWindow: 1_048_576,
-		maxTokens: 131_072,
-		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
+		thinkingLevelMap: RESPONSES_REASONING,
+		compat: RESPONSES_COMPAT,
 	},
 	{
 		// New in the live catalog (first seen 2026-11). Per-model effort enum
@@ -178,7 +168,7 @@ const FALLBACK_MODELS: ChatModel[] = [
 		// earlier specs advertised text+image / 1M output — catalog wins.
 		id: "kimi-k3",
 		provider: PROVIDER_ID,
-		api: "openai-completions",
+		api: "openai-responses",
 		baseUrl: BASE_URL,
 		name: "Kimi K3",
 		reasoning: true,
@@ -186,8 +176,8 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
 		maxTokens: 65_536,
-		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
+		thinkingLevelMap: RESPONSES_REASONING,
+		compat: RESPONSES_COMPAT,
 	},
 	// sensenova-6.7-flash-lite, deepseek-v4-pro and deepseek-v4.1-flash are
 	// delisted (absent from the live catalog since 2026-10/2026-11) — removed;
@@ -196,6 +186,17 @@ const FALLBACK_MODELS: ChatModel[] = [
 
 /** Shipped specs by model id, used to fill gaps in live catalog entries. */
 const KNOWN_MODELS = new Map(FALLBACK_MODELS.map((model) => [model.id, model]));
+
+function modelWire(
+	known: ChatModel | undefined,
+	reasoning: boolean,
+): Pick<ChatModel, "api" | "thinkingLevelMap" | "compat"> {
+	return {
+		api: known?.api ?? "openai-completions",
+		thinkingLevelMap: reasoning ? (known?.thinkingLevelMap ?? REASONING) : undefined,
+		compat: known?.compat ?? CHAT_COMPAT,
+	};
+}
 
 // ── Remote catalog ────────────────────────────────────────────────────────
 
@@ -238,13 +239,13 @@ function remoteToChatModel(model: RemoteModel): ChatModel {
 	// Prefer shipped specs for known ids when the live entry omits fields.
 	const known = KNOWN_MODELS.get(model.id);
 	const knownCost = known?.cost ?? ZERO_COST;
+	const reasoning = model.supported_features?.includes("reasoning") ?? known?.reasoning ?? true;
 	return {
 		id: model.id,
 		provider: PROVIDER_ID,
-		api: "openai-completions",
 		baseUrl: BASE_URL,
 		name: model.name || known?.name || model.id,
-		reasoning: model.supported_features?.includes("reasoning") ?? known?.reasoning ?? true,
+		reasoning,
 		input: (model.input_modalities ?? known?.input ?? ["text"]).filter((m) => m === "text" || m === "image") as (
 			| "text"
 			| "image"
@@ -260,8 +261,7 @@ function remoteToChatModel(model: RemoteModel): ChatModel {
 		},
 		contextWindow: model.context_length ?? known?.contextWindow ?? 262_144,
 		maxTokens: model.max_output_length ?? known?.maxTokens ?? 65_536,
-		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
+		...modelWire(known, reasoning),
 	};
 }
 
@@ -275,7 +275,7 @@ function isOwnChatModel(raw: unknown): raw is ChatModel {
 	const m = raw as Record<string, unknown>;
 	return (
 		m.provider === PROVIDER_ID &&
-		m.api === "openai-completions" &&
+		(m.api === "openai-completions" || m.api === "openai-responses") &&
 		(m.type === undefined || m.type === "chat") &&
 		typeof m.id === "string" &&
 		m.id !== ""
@@ -324,7 +324,7 @@ async function fetchRemoteCatalog(signal: AbortSignal, apiKey: string | undefine
  */
 let dynamicModels: readonly ChatModel[] | undefined;
 
-const provider: Provider<"openai-completions"> = {
+const provider: Provider<ChatApi> = {
 	id: PROVIDER_ID,
 	name: PROVIDER_NAME,
 	baseUrl: BASE_URL,
@@ -335,7 +335,9 @@ const provider: Provider<"openai-completions"> = {
 	getModels: () => dynamicModels ?? FALLBACK_MODELS,
 	refreshModels: async (context: RefreshModelsContext) => {
 		const stored = context.stored;
-		const restored = (stored?.models ?? []).filter(isOwnChatModel);
+		const restored = (stored?.models ?? [])
+			.filter(isOwnChatModel)
+			.map((model) => ({ ...model, ...modelWire(KNOWN_MODELS.get(model.id), model.reasoning) }));
 		const usable = restored.length > 0;
 		if (
 			stored &&

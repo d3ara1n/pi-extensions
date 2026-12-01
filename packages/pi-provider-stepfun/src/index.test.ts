@@ -84,6 +84,7 @@ const PLAN_BASE = "https://api.stepfun.com/step_plan/v1";
 
 const LIVE_CATALOG = {
 	data: [
+		{ id: "step-5" }, // known id with no metadata
 		{
 			id: "step-5-preview",
 			name: "Step 5 Preview",
@@ -102,7 +103,7 @@ function storedChatModel(providerId: string, baseUrl: string): ModelLike {
 	return {
 		id: "step-3.7-flash",
 		provider: providerId,
-		api: "openai-completions",
+		api: "openai-responses",
 		baseUrl,
 		name: "Step 3.7 Flash",
 		reasoning: true,
@@ -138,13 +139,20 @@ test("registers two independent complete providers with channel-specific catalog
 
 	const standardIds = standard.getModels().map((m) => m.id);
 	const planIds = plan.getModels().map((m) => m.id);
-	// Channel-exclusive models.
+	// Pay-as-you-go-only presets.
 	assert.ok(standardIds.includes("step-1o-turbo-vision"));
 	assert.ok(!planIds.includes("step-1o-turbo-vision"));
-	assert.ok(planIds.includes("step-router-v1"));
-	assert.ok(!standardIds.includes("step-router-v1"));
+	assert.ok(standardIds.includes("step-gui"));
+	assert.ok(!planIds.includes("step-gui"));
 	// Shared models.
-	for (const id of ["step-5-preview", "step-3.5-flash", "step-3.5-flash-2603"]) {
+	for (const id of [
+		"step-5",
+		"step-5-preview",
+		"step-3.7-flash",
+		"step-3.5-flash",
+		"step-3.5-flash-2603",
+		"step-router-v1",
+	]) {
 		assert.ok(standardIds.includes(id), `${id} on standard`);
 		assert.ok(planIds.includes(id), `${id} on plan`);
 	}
@@ -157,6 +165,29 @@ test("registers two independent complete providers with channel-specific catalog
 		assert.equal(model.provider, "stepfun-plan");
 		assert.equal(model.baseUrl, PLAN_BASE);
 	}
+});
+
+test("both channels use the live-tested protocol preset for their shipped models", () => {
+	const providers = registeredProviders();
+	const responsesIds = (provider: ProviderLike) =>
+		provider
+			.getModels()
+			.filter((m) => m.api === "openai-responses")
+			.map((m) => m.id)
+			.sort();
+	assert.deepEqual(responsesIds(providers.stepfun!), [
+		"step-3.7-flash",
+		"step-5",
+		"step-5-preview",
+		"step-gui",
+		"step-router-v1",
+	]);
+	assert.deepEqual(responsesIds(providers["stepfun-plan"]!), [
+		"step-3.7-flash",
+		"step-5",
+		"step-5-preview",
+		"step-router-v1",
+	]);
 });
 
 test("each channel resolves its own ambient env var and skips silently when unconfigured", async () => {
@@ -186,17 +217,27 @@ test("network phase fetches the channel's own catalog URL and maps entries", asy
 	const standard = makeRefreshContext({ allowNetwork: true });
 	await withFetchStub(LIVE_CATALOG, urls, () => providers["stepfun"]!.refreshModels!(standard.context));
 	assert.deepEqual(urls, [`${STANDARD_BASE}/models`]);
-	const standardModels = (standard.publications.at(-1)!.persist!.models as ModelLike[]);
-	assert.deepEqual(
-		standardModels.map((m) => m.id).sort(),
-		["step-5-preview", "step-future-x"],
-	);
+	const standardModels = standard.publications.at(-1)!.persist!.models as ModelLike[];
+	assert.deepEqual(standardModels.map((m) => m.id).sort(), [
+		"step-5",
+		"step-5-preview",
+		"step-future-x",
+	]);
 	for (const model of standardModels) {
 		assert.equal(model.provider, "stepfun");
 		assert.equal(model.baseUrl, STANDARD_BASE);
 	}
+	const step5 = standardModels.find((m) => m.id === "step-5")!;
+	assert.equal(step5.api, "openai-responses");
+	assert.equal(step5.contextWindow, 1_000_000);
+	assert.equal(step5.maxTokens, 65_536);
+	assert.deepEqual(step5.input, ["text", "image"]);
+	assert.equal(step5.thinkingLevelMap?.xhigh, "xhigh");
+	assert.equal(step5.thinkingLevelMap?.max, "max");
+
 	// Unknown id without metadata → defaults + shipped compat.
 	const future = standardModels.find((m) => m.id === "step-future-x")!;
+	assert.equal(future.api, "openai-completions");
 	assert.equal(future.contextWindow, 262_144);
 	assert.equal(future.maxTokens, 16_384);
 	assert.equal(future.compat!.maxTokensField, "max_tokens");
@@ -207,7 +248,7 @@ test("network phase fetches the channel's own catalog URL and maps entries", asy
 	assert.deepEqual(urls, [`${PLAN_BASE}/models`]);
 	assert.deepEqual(
 		(plan.publications.at(-1)!.persist!.models as ModelLike[]).map((m) => m.id).sort(),
-		["step-5-preview", "step-future-x"],
+		["step-5", "step-5-preview", "step-future-x"],
 	);
 });
 
@@ -276,6 +317,37 @@ test("network phase skips fetching while fresh, force bypasses the window", asyn
 	} finally {
 		globalThis.fetch = original;
 	}
+});
+
+test("the channel catalog overrides API presets and preserves its choices offline", async () => {
+	const { "stepfun-plan": provider } = registeredProviders();
+	const catalog = {
+		data: [
+			{ id: "step-5", supported_protocols: ["chat"] },
+			{ id: "step-3.5-flash", supported_protocols: ["chat", "messages", "responses"] },
+			{ id: "step-future-x", supported_protocols: ["responses"] },
+			{ id: "step-messages-only", supported_protocols: ["messages"] },
+			{ id: "step-asr-1.1", model_type: "语音识别" },
+			{ id: "step-audio-r1.5", model_type: "大语言模型" },
+			{ id: "dr-search-api" },
+		],
+	};
+	const { context, publications } = makeRefreshContext({ allowNetwork: true });
+	await withFetchStub(catalog, [], () => provider.refreshModels!(context));
+	const expected = [
+		["step-5", "openai-completions"],
+		["step-3.5-flash", "openai-responses"],
+		["step-future-x", "openai-responses"],
+	];
+	const modelApis = (p: ProviderLike) => p.getModels().map((m) => [m.id, m.api]);
+	assert.deepEqual(modelApis(provider), expected);
+	assert.equal(provider.getModels()[0]?.compat?.maxTokensField, "max_tokens");
+	assert.equal(provider.getModels()[1]?.compat?.maxTokensField, undefined);
+
+	const reloaded = registeredProviders()["stepfun-plan"]!;
+	const offline = makeRefreshContext({ stored: publications.at(-1)!.persist! });
+	await reloaded.refreshModels!(offline.context);
+	assert.deepEqual(modelApis(reloaded), expected);
 });
 
 test("chat-empty catalogs are rejected so the previous list is kept", async () => {

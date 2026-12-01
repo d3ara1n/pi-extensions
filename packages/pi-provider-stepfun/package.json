@@ -2,7 +2,7 @@
   "name": "@d3ara1n/pi-provider-stepfun",
   "version": "0.3.1",
   "type": "module",
-  "description": "StepFun provider for pi — Step 5 Preview and Flash via pay-as-you-go or Step Plan",
+  "description": "StepFun provider for pi — Step 5, Preview, and Flash via pay-as-you-go or Step Plan",
   "homepage": "https://github.com/d3ara1n/pi-extensions/tree/main/packages/pi-provider-stepfun#readme",
   "bugs": {
     "url": "https://github.com/d3ara1n/pi-extensions/issues"

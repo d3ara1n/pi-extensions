@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@d3ara1n/pi-provider-stepfun)](https://www.npmjs.com/package/@d3ara1n/pi-provider-stepfun) [![npm downloads](https://img.shields.io/npm/dm/@d3ara1n/pi-provider-stepfun)](https://www.npmjs.com/package/@d3ara1n/pi-provider-stepfun) [![license](https://img.shields.io/npm/l/@d3ara1n/pi-provider-stepfun)](https://www.npmjs.com/package/@d3ara1n/pi-provider-stepfun)
 
-StepFun (阶跃星辰) provider for pi — registers pay-as-you-go and Step Plan channels through StepFun's Chat Completions API.
+StepFun (阶跃星辰) provider for pi — registers pay-as-you-go and Step Plan channels and uses the Responses API where supported, with Chat Completions for other models.
 
 ## Providers
 
@@ -13,40 +13,51 @@ StepFun (阶跃星辰) provider for pi — registers pay-as-you-go and Step Plan
 
 Both channels accept the same API key — set both env vars to it if you only have one. The difference is billing and model set:
 
-- **`stepfun`** bills per token (CNY) and includes `step-1o-turbo-vision`.
-- **`stepfun-plan`** consumes Step Plan subscription allowance and includes `step-router-v1`.
+- **`stepfun`** bills per token (CNY).
+- **`stepfun-plan`** consumes Step Plan subscription allowance.
 
-StepFun also supports Anthropic-compatible Messages, but this extension uses its documented Chat Completions API for both channels. The base URLs above are not interchangeable: calling the ordinary API does not spend Step Plan allowance.
+The base URLs above are not interchangeable: calling the ordinary API does not spend Step Plan allowance.
 
 ## Models
 
 Each registration **refreshes its own channel catalog** (`GET <base>/models`)
 when the cached snapshot is stale — at most once every 4 hours, matching
 pi's built-in catalog cadence — and restores the last-seen catalog on
-offline startups; `pi update --models` forces an immediate refresh. The
-response shape is not yet verified against the live API (no key at
-hand): the parser accepts the common OpenAI-compatible dialects and
-prefers the shipped specs below for anything the catalog omits, and on
-any mismatch the refresh fails safely, keeping these static lists.
+offline startups; `pi update --models` forces an immediate refresh.
+Catalog metadata takes priority, with the shipped specs filling in missing fields for known models.
+Unrecognized models without token limits use a conservative 256K context and 16K output budget.
+If a refresh fails, the previous catalog stays in place.
 
 Shipped specs:
 
 | Model | Reasoning | Input | Context | Max Output | Providers |
 |---|---|---|---|---|---|
+| `step-5` | Yes | text, image | 1M | 64K | both |
 | `step-5-preview` | Yes | text, image | 1M | 64K | both |
 | `step-3.7-flash` | Yes | text, image | 256K | 16K | both |
 | `step-3.5-flash` | Yes | text | 256K | 16K | both |
 | `step-3.5-flash-2603` | Yes | text | 256K | 16K | both |
 | `step-1o-turbo-vision` | No | text, image | 32K | 8K | `stepfun` |
-| `step-router-v1` | Yes | text | 1M | 16K | `stepfun-plan` |
+| `step-gui` | Yes | text, image | 256K | 16K | `stepfun` |
+| `step-router-v1` | Yes | text | 256K | 16K | both |
 
 `step-3.5-flash-2603` is the Agent/Coding-optimized snapshot of `step-3.5-flash` — faster and more token-efficient, tuned for coding and agent frameworks.
 
-Step 5 Preview also accepts video through the API, but pi's model input declaration only supports text and images. StepFun documents up to 1M output tokens for this model; this extension caps individual responses at 64K so pi can reserve room for input within the 1M context. Its Chat Completions compatibility is based on the [published model documentation](https://platform.stepfun.com/docs/zh/guides/models/step-5-preview), not yet verified with a live API request.
+Step 5 and Step 5 Preview also accept video through the API, but pi's model input declaration only supports text and images. Step 5 supports five reasoning efforts: `low`, `medium`, `high`, `xhigh`, and `max`.
+
+### API selection
+
+Each channel uses its own `/models` response to choose the API per model.
+It prefers `responses` in `supported_protocols`, otherwise uses Chat Completions if `chat` is listed.
+Models declaring neither are not registered as chat models.
+
+Without protocol metadata, both channels use the same preset based on pay-as-you-go behavior:
+`step-5`, `step-5-preview`, `step-3.7-flash`, `step-gui`, and `step-router-v1` prefer Responses when available in that channel's model list.
+Other models default to Chat Completions.
 
 ### `step-router-v1`
 
-A routing model: it automatically dispatches each request to either `deepseek-v4-pro` (complex reasoning, 1M context) or `step-3.7-flash` (routine calls, 256K context). pi advertises the router's larger context, but the selected engine's actual limit applies; very long requests may fail if routed to Flash. Charges depend on the engine selected for each request.
+A routing model: it can dispatch requests to `step-5-preview` or `step-3.7-flash`. The preset uses the smaller 256K context. Charges depend on the engine selected for each request.
 
 Note that `step-router-v1` emits an `[Advisor consultation] … [End of advisor consultation]` planning block inside its text output — this is the router's internal planning, not something to act on.
 
@@ -56,7 +67,7 @@ The ordinary API bills in CNY per million tokens, using any gift balance before 
 
 | Model | Input (cache miss) | Input (cache hit) | Output |
 |---|---|---|---|
-| `step-5-preview` | ¥7 | ¥0.35 | ¥20 |
+| `step-5` / `step-5-preview` | ¥7 | ¥0.70 | ¥20 |
 | `step-3.7-flash` | ¥1.35 | ¥0.27 | ¥8.1 |
 | `step-3.5-flash` / `-2603` | ¥0.7 | ¥0.14 | ¥2.1 |
 | `step-1o-turbo-vision` | ¥2.5 | ¥0.5 | ¥8 |
@@ -119,4 +130,4 @@ Or store it through `/login`, or manually in `~/.pi/agent/auth.json`:
 
 ## Dependencies
 
-None — standalone provider with no pi-extension dependencies. It uses pi's built-in `openai-completions` streaming.
+None — standalone provider with no pi-extension dependencies. It uses pi's built-in `openai-responses` and `openai-completions` transports.

@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import type { UsageRecord } from "@earendil-works/pi-coding-agent";
 import { initModelRolesAPI } from "./api.ts";
 
 const currentModel = { provider: "test", id: "current" };
@@ -174,5 +175,32 @@ test("role calls reject unavailable auth before returning a stream", async () =>
     const api = initModelRolesAPI(modelRegistry, currentModel);
     await assert.rejects(api.streamWithRole("default", { messages: [] }), /streamWithRole: auth failed.*expired/);
     await assert.rejects(api.completeWithRole("default", { messages: [] }), /completeWithRole: auth failed.*expired/);
+  });
+});
+
+test("each opted-in request records its terminal usage once under the responding model", async () => {
+  const usage = {
+    input: 7, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 9,
+    cost: { input: 0.07, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.09 },
+  };
+  const response = Promise.resolve({ provider: "test", model: "alias", responseModel: "served", usage });
+  const modelRegistry = {
+    ...registry,
+    streamSimple(_model: unknown, _context: unknown, options: Record<string, unknown>) {
+      assert.equal("usageKind" in options, false);
+      return { result: () => response };
+    },
+  };
+  await withDefaultConfig(async () => {
+    const records: UsageRecord[] = [];
+    const api = initModelRolesAPI(modelRegistry, currentModel, undefined, (record) => records.push(record));
+    await api.completeWithRole("default", { messages: [] });
+    await api.completeWithRole("default", { messages: [] }, { usageKind: "scout" });
+    const stream = await api.streamWithRole("default", { messages: [] }, { usageKind: "peek" });
+    await stream.result();
+    await stream.result();
+    assert.deepEqual(records, ["scout", "peek"].map((kind) => ({
+      kind, provider: "test", model: "served", usage,
+    })));
   });
 });

@@ -38,9 +38,19 @@ export type {
 } from "@earendil-works/pi-ai";
 
 export default function registerModelRolesExtension(pi: ExtensionAPI): void {
+  let generation = 0;
   pi.on("session_start", async (_event, ctx) => {
-    initModelRolesAPI(ctx.modelRegistry, ctx.model, ctx.cwd);
+    const owner = ++generation;
+    initModelRolesAPI(ctx.modelRegistry, ctx.model, ctx.cwd, (record) => {
+      if (owner !== generation) return;
+      try {
+        pi.appendUsage(record);
+      } catch (error) {
+        ctx.ui.notify(`Could not record ${record.kind} usage: ${error}`, "warning");
+      }
+    });
   });
+  pi.on("session_shutdown", () => { generation++; });
 
   pi.on("model_select", async (event) => {
     updateCurrentModel(event.model);

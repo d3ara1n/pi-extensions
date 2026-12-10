@@ -156,6 +156,10 @@ roles.findRoleByModel("anthropic/claude-opus-4"); // "heavy"
 roles.getCurrentRole("anthropic/claude-sonnet-4");
 ```
 
+### Recording side-model usage
+
+Pass `usageKind` to `completeWithRole()` or `streamWithRole()` when the response belongs in the current session's cost and token totals. For example, `{ usageKind: "scout" }` records the routing request under its actual provider and model. The stream records one entry per terminal response with reported usage, including failed attempts. Repeated calls to `.result()` return the same response. Responses that arrive after session shutdown are discarded from accounting.
+
 ### Hidden roles
 
 Roles with `hidden: true` are excluded from `getVisibleRoles()` — the list pi-scout's router picks the side-agent model from, so the side agent won't suggest switching to them. They can still be used directly by name (e.g. as `sideAgentRole` in scout config) and resolved via `resolveRole()` / `resolveRoleAsync()`. `utility` is hidden by default.

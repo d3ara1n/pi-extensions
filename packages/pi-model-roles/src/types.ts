@@ -123,12 +123,13 @@ export interface ModelRolesAPI {
    * @param options - Stream options forwarded to the model registry.
    *   Pass `model` to override the role's model (auth is then resolved for
    *   that model); pass `reasoning` to override the role's thinking level;
-   *   other request fields pass through (resolved credentials take precedence).
+   *   Set `usageKind` to record side-model usage in this session. Other request
+   *   fields pass through (resolved credentials take precedence).
    */
   completeWithRole<TApi extends Api = Api>(
     roleName: string,
     context: Context,
-    options?: ProviderStreamOptions & { model?: Model<TApi> },
+    options?: ProviderStreamOptions & { model?: Model<TApi>; usageKind?: string },
   ): Promise<AssistantMessage>;
 
   /**
@@ -148,11 +149,11 @@ export interface ModelRolesAPI {
    * @param context - Conversation context (systemPrompt + messages)
    * @param options - Stream options forwarded to the model registry. Pass
    *   `model` to override the role's model; pass `reasoning` to override the
-   *   role's thinking level; all other fields pass through.
+   *   role's thinking level. `usageKind` records side-model usage once per stream.
    */
   streamWithRole<TApi extends Api = Api>(
     roleName: string,
     context: Context,
-    options?: SimpleStreamOptions & { model?: Model<TApi> },
+    options?: SimpleStreamOptions & { model?: Model<TApi>; usageKind?: string },
   ): Promise<AssistantMessageEventStream>;
 }

@@ -7,6 +7,8 @@
  */
 
 import type { ModelRolesAPI, ModelRolesConfig, RoleConfig, ResolvedRole } from "./types.ts";
+import type { AssistantMessageEventStream, Context } from "@earendil-works/pi-ai";
+import type { UsageRecord } from "@earendil-works/pi-coding-agent";
 import { loadRolesConfig } from "./config.ts";
 import { resolveModelForRole, resolveModelForRoleAsync } from "./resolver.ts";
 
@@ -23,6 +25,7 @@ export function initModelRolesAPI(
   modelRegistry: any,
   currentModel: any,
   cwd?: string,
+  appendUsage?: (record: UsageRecord) => void,
 ): ModelRolesAPI {
   const state: APIState = {
     config: undefined,
@@ -126,18 +129,22 @@ export function initModelRolesAPI(
         .map((m: { provider: string; id: string }) => `${m.provider}/${m.id}`);
     },
 
-    async completeWithRole(roleName: string, context: any, options?: any): Promise<any> {
-      const { model, streamOptions } = await prepareRequest("completeWithRole", roleName, options);
-      return state.modelRegistry.streamSimple(model, context, streamOptions).result();
+    async completeWithRole(roleName, context, options) {
+      const stream = await requestStream("completeWithRole", roleName, context, options);
+      return stream.result();
     },
 
-    async streamWithRole(roleName: string, context: any, options?: any): Promise<any> {
-      const { model, streamOptions } = await prepareRequest("streamWithRole", roleName, options);
-      return state.modelRegistry.streamSimple(model, context, streamOptions);
+    streamWithRole(roleName, context, options) {
+      return requestStream("streamWithRole", roleName, context, options);
     },
   };
 
-  async function prepareRequest(operation: string, roleName: string, options?: any) {
+  async function requestStream(
+    operation: string,
+    roleName: string,
+    context: Context,
+    options?: Parameters<ModelRolesAPI["streamWithRole"]>[2],
+  ): Promise<AssistantMessageEventStream> {
     const roleConfig = getEffectiveRoleConfig(roleName);
     const model =
       options?.model ??
@@ -153,13 +160,22 @@ export function initModelRolesAPI(
         `${operation}: auth failed for ${model.provider}/${model.id}: ${auth.error}`,
       );
     }
-    const { model: _omitModel, ...streamOptions } = options ?? {};
+    const { model: _omitModel, usageKind, ...streamOptions } = options ?? {};
     if (auth.apiKey) streamOptions.apiKey = auth.apiKey;
     if (auth.headers) streamOptions.headers = auth.headers;
-    if (roleConfig.thinking && streamOptions.reasoning === undefined) {
-      streamOptions.reasoning = roleConfig.thinking;
+    const stream: AssistantMessageEventStream = state.modelRegistry.streamSimple(model, context, {
+      ...streamOptions,
+      ...(roleConfig.thinking && streamOptions.reasoning === undefined ? { reasoning: roleConfig.thinking } : {}),
+    });
+    if (usageKind && appendUsage) {
+      // result() observes the terminal response without consuming streamed events.
+      void stream.result().then(({ provider, model, responseModel, usage }) => {
+        if (usage.totalTokens || usage.cost.total) {
+          appendUsage({ kind: usageKind, provider, model: responseModel ?? model, usage });
+        }
+      });
     }
-    return { model, streamOptions };
+    return stream;
   }
 
   // Store on globalThis — survives module identity mismatches

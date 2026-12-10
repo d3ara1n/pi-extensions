@@ -6,6 +6,8 @@ Read-only session investigation for [pi](https://github.com/earendil-works/pi). 
 
 The default role is `utility`. Its model must support tool calling; thinking mode is optional.
 
+Each helper response with usage contributes to `/session` on the instance running the investigation. For a cross-instance peek, this is the serving instance whose credentials paid for the request. The caller receives the investigation totals in its result details.
+
 This package has no user-facing tools or commands. It initializes the shared investigation API and main-agent tracker. [`pi-peek-user`](../pi-peek-user) supplies the local overlay; [`pi-peek-agent`](../pi-peek-agent) supplies the cross-instance tool.
 
 ## Snapshot and retrieval

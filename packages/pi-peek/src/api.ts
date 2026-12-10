@@ -38,7 +38,7 @@ export function initPeekAPI(deps: PeekDeps): PeekAPI {
         model,
         config: cfg,
         stream: (context, options) =>
-          roles.streamWithRole(cfg.role, context, { ...options, model }),
+          roles.streamWithRole(cfg.role, context, { ...options, model, usageKind: "peek" }),
       });
       const investigation: PeekInvestigation = {
         snapshotAt: inner.snapshotAt,

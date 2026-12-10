@@ -108,7 +108,7 @@ Drafts reload with their session and survive extension reloads and restarts. Nav
 
 The "Models" entry opens a model page inside the same overlay. Models are loaded when the page is first entered, then can be searched and selected without stacking another overlay.
 
-**Scoped models float to the top**, marked with a ★ (favorite) prefix. "Scoped" here means the same set pi uses for its built-in selector's scoped tab and `Ctrl+P` cycling — the `enabledModels` patterns in your `settings.json` (project `.pi/settings.json` overrides global `~/.pi/agent/settings.json`). Everything else follows alphabetically. Filtering preserves that boundary too — scoped matches stay above the rest while you type, rather than collapsing into one score-ordered list. If no scope is configured, the list is a plain alphabetical roster — nothing breaks.
+**Scoped models float to the top**, marked with a ★. The scope comes from the same `enabledModels` patterns used by pi's model selector and `Ctrl+P` cycling. Each group starts in alphabetical order. Search by model name, provider, ID, or catalog label such as `preset` or `hf cache`. Within each group, the model's rank favors preferred entries among close matches.
 
 ### Sessions
 

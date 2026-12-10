@@ -62,6 +62,7 @@ interface PaletteItem {
   category: string;
   action: CommandAction;
   searchText?: string;
+  modelRank?: number;
 }
 
 /**
@@ -218,9 +219,12 @@ export function partitionedFuzzyFilter<T>(
   secondary: T[],
   query: string,
   getText: (item: T) => string,
+  getPenalty?: (item: T) => number,
 ): T[] {
-  if (!query.trim()) return [...primary, ...secondary];
-  return [...fuzzyFilter(primary, query, getText), ...fuzzyFilter(secondary, query, getText)];
+  return [
+    ...fuzzyFilter(primary, query, getText, getPenalty),
+    ...fuzzyFilter(secondary, query, getText, getPenalty),
+  ];
 }
 
 // ── Command palette overlay ────────────────────────────────────────
@@ -404,7 +408,9 @@ async function showCommandPalette(
         return {
           value: `${m.provider}/${m.id}`,
           label: scoped ? `${STAR}${m.name}` : m.name,
-          description: m.provider,
+          description: m.label ? `${m.provider} · ${m.label}` : m.provider,
+          searchText: `${m.provider}/${m.id}`,
+          modelRank: m.rank,
           category: "Models",
           action: { type: "model", provider: m.provider, modelId: m.id },
         };
@@ -457,6 +463,7 @@ async function showCommandPalette(
           value: item.value,
           label: item.label,
           searchText: "action" in item ? item.searchText : undefined,
+          modelRank: "action" in item ? item.modelRank : undefined,
           description:
             page === root && query.trim() && !("page" in item)
               ? `${item.category} › ${item.description}`
@@ -471,6 +478,8 @@ async function showCommandPalette(
                 items.filter((item) => !item.label.startsWith(STAR)),
                 query,
                 getText,
+                // Match pi's model selector penalty for near-equal fuzzy matches.
+                (item) => (item.modelRank ?? 0) * 5,
               )
             : fuzzyFilter(items, query, getText)
           : items;

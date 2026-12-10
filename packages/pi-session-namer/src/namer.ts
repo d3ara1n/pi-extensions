@@ -173,7 +173,7 @@ export async function generateSessionName(
       systemPrompt,
       messages: [{ role: "user", content: promptText, timestamp: Date.now() }],
     },
-    { signal },
+    { signal, usageKind: "session_namer" },
   );
 
   // Surface upstream errors explicitly so callers can notify. pi-ai returns

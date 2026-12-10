@@ -38,6 +38,8 @@ Observations on how main models behave with this plugin, one family per subsecti
 5. After completion, an **AI-generated one-line summary** is produced for compact display
 6. Returns the result to the main model with usage statistics (turns, tokens, cost)
 
+The parent session's `/session` totals include reported usage from each child assistant response, including attempts preceding a fallback. Usage entries from the child's own side calls and nested delegates propagate to the parent. Output compression and summary generation are recorded under their respective models. Looking up a completed run reads its saved result without adding charges.
+
 ## Built-in Roles
 
 | Role | Model Role | Timeout | Tools | Can Delegate To | Description |

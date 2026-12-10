@@ -43,7 +43,7 @@ export async function compressOutput(
           },
         ],
       },
-      { maxTokens: 16000, signal },
+      { maxTokens: 16000, signal, usageKind: "subagent_compression" },
     );
 
     const compressed =
@@ -102,7 +102,7 @@ export async function generateSummary(
           "Summarize the following agent output in one concise sentence (max 60 characters). Respond in the same language as the input. Focus on what was accomplished, not how. Output only the summary, no preamble.",
         messages: [{ role: "user", content: summaryInput, timestamp: Date.now() }],
       },
-      { maxTokens: 100, signal },
+      { maxTokens: 100, signal, usageKind: "subagent_summary" },
     );
 
     const text = (result.content as Array<{ type: string; text?: string }> | undefined)

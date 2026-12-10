@@ -20,6 +20,7 @@
  */
 
 import type { ModelRolesAPI, ThinkingLevel } from "@d3ara1n/pi-model-roles";
+import type { UsageRecord } from "@earendil-works/pi-coding-agent";
 import type {
   FallbackFrom,
   RunState,
@@ -101,6 +102,7 @@ export interface StartRunOptions {
   getRolesApi: () => ModelRolesAPI;
   /** Captured at run creation so session replacement cannot redirect the record. */
   getSessionId?: () => string | undefined;
+  onUsage?: (record: UsageRecord) => void;
   background?: boolean;
   onHistoryError?: (message: string) => void;
   /** @internal — injectable spawn for tests. */
@@ -331,7 +333,7 @@ export function startSubagentRun(opts: StartRunOptions): RunHandle {
       // Running placeholder now that we hold a slot.
       setFrame(liveFrame({}), "running");
 
-      let runResult = await spawn(modelRef, opts.task, {
+      const spawnAttempt = (model: string, thinking?: ThinkingLevel) => spawn(model, opts.task, {
         cwd: opts.cwd,
         thinking,
         tools: opts.roleDef.tools,
@@ -348,10 +350,13 @@ export function startSubagentRun(opts: StartRunOptions): RunHandle {
         depth: opts.depth,
         signal: controller.signal,
         onProgress: emitProgress,
+        onUsage: opts.onUsage,
+        role: opts.role,
         onControl: (c) => {
           control = c;
         },
       });
+      let runResult = await spawnAttempt(modelRef, thinking);
       completedResult = runResult;
 
       // Retry with fallback role on provider errors (quota, auth, timeout, etc.)
@@ -376,27 +381,7 @@ export function startSubagentRun(opts: StartRunOptions): RunHandle {
           const fallbackFrom = buildFallbackFrom(runResult, modelRef);
           activeFallbackFrom = fallbackFrom;
           completedResult = undefined;
-          runResult = await spawn(fbRef, opts.task, {
-            cwd: opts.cwd,
-            thinking: fallback.config.thinking,
-            tools: opts.roleDef.tools,
-            excludeTools: opts.roleDef.excludeTools,
-            systemPrompt: opts.roleDef.systemPrompt,
-            context: opts.context,
-            contextFiles: opts.files,
-            inheritConversation: opts.inheritConversation,
-            inheritedConversation: opts.inheritedConversation,
-            subagentRoles: opts.roleDef.subagentRoles,
-            timeoutMs: timeoutBudgetMs,
-            maxTurns,
-            maxCost,
-            depth: opts.depth,
-            signal: controller.signal,
-            onProgress: emitProgress,
-            onControl: (c) => {
-              control = c;
-            },
-          });
+          runResult = await spawnAttempt(fbRef, fallback.config.thinking);
           runResult.fallbackFrom = fallbackFrom;
           completedResult = runResult;
         }

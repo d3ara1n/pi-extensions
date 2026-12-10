@@ -553,6 +553,7 @@ export default function subagentExtension(pi: ExtensionAPI, dependencies: Subage
             )
           : undefined;
 
+        const runGeneration = sessionGeneration;
         const run = (dependencies.startRun ?? startSubagentRun)({
           id: runStore.nextId(),
           toolCallId: _toolCallId,
@@ -573,6 +574,14 @@ export default function subagentExtension(pi: ExtensionAPI, dependencies: Subage
           gate: concurrencyGate,
           getRolesApi: getModelRolesAPI,
           getSessionId: () => ctx.sessionManager?.getSessionId(),
+          onUsage: (record) => {
+            if (runGeneration !== sessionGeneration) return;
+            try {
+              pi.appendUsage(record);
+            } catch (error) {
+              ctx.ui.notify(`Could not record ${record.kind} usage: ${error}`, "warning");
+            }
+          },
           background: params.background === true,
           onHistoryError: (message) => ctx.ui.notify(message, "warning"),
         });
@@ -581,7 +590,6 @@ export default function subagentExtension(pi: ExtensionAPI, dependencies: Subage
 
         // ── Background: return the id immediately; the pipeline keeps running. ──
         if (params.background) {
-          const runGeneration = sessionGeneration;
           void run.promise.then((result) => {
             // Never publish completions from an old session. Within a session
             // every completion appends exactly one notice; check results

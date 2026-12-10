@@ -119,31 +119,6 @@ export interface SubagentUsage {
   turns: number;
 }
 
-/** A message from the child's JSON event stream (parsed for usage/output extraction). */
-export interface SubagentMessage {
-  role: string;
-  content: Array<{
-    type: string;
-    text?: string;
-    name?: string;
-    arguments?: Record<string, any>;
-    id?: string;
-  }>;
-  usage?: {
-    input?: number;
-    output?: number;
-    cacheRead?: number;
-    cacheWrite?: number;
-    cost?: { total?: number };
-    totalTokens?: number;
-  };
-  provider?: string;
-  model?: string;
-  stopReason?: string;
-  errorMessage?: string;
-  toolCallId?: string;
-}
-
 /** Result from a single subagent execution. */
 export interface SubagentResult {
   /** Which subagent role was used */

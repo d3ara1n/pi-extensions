@@ -41,7 +41,7 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
-  decodeKittyPrintable,
+  decodePrintableKey,
   Editor,
   type Component,
   type EditorTheme,
@@ -93,13 +93,6 @@ function padRight(s: string, width: number): string {
 /** Animated ellipsis suffix for running entries: ".", "..", "..." cycling. */
 function dots(): string {
   return ".".repeat(1 + (Math.floor(Date.now() / 300) % 3));
-}
-
-/** Normalize one keypress to its printable character (Kitty CSI-u aware). */
-function printableChar(data: string): string | undefined {
-  const kitty = decodeKittyPrintable(data);
-  if (kitty !== undefined) return kitty;
-  return data.length === 1 && data >= " " && data <= "~" ? data : undefined;
 }
 
 /** Center a string within `width` visible columns (pad-right handles the tail). */
@@ -368,7 +361,7 @@ export class SubagentViewPanel implements Component, Focusable {
       this.cycleRun(-1);
       return;
     }
-    const ch = printableChar(data);
+    const ch = decodePrintableKey(data) ?? data;
     if (ch === "d") {
       this.page = this.page === "activity" ? "brief" : "activity";
       this.tui.requestRender();

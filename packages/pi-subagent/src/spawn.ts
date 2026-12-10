@@ -15,7 +15,9 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendActivity, consumeSteer } from "./activity.ts";
 import { startupFailureMessage } from "./utils.ts";
-import type { SubagentControl, SubagentMessage, SubagentResult } from "./types.ts";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { UsageRecord } from "@earendil-works/pi-coding-agent";
+import type { SubagentControl, SubagentResult } from "./types.ts";
 
 const PI_CODING_AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 
@@ -321,6 +323,8 @@ export async function spawnSubagent(
     maxCost?: number;
     signal?: AbortSignal;
     onProgress?: (update: Partial<SubagentResult>) => void;
+    onUsage?: (record: UsageRecord) => void;
+    role?: string;
     /** Called once the child process exists — exposes the stdin steering channel. */
     onControl?: (control: SubagentControl) => void;
   },
@@ -452,6 +456,13 @@ export async function spawnSubagent(
       // RPC command acknowledgements ("response" lines) carry no agent state.
       if (event.type === "response") return;
 
+      // Side calls and nested delegates arrive as separate, model-attributed entries.
+      if (event.type === "entry_appended" && event.entry?.type === "usage") {
+        const { kind, provider, model, usage, note } = event.entry;
+        options.onUsage?.({ kind, provider, model, usage, note });
+        return;
+      }
+
       // The child is a headless worker — nobody can answer its dialogs.
       // RPC-mode ctx.ui.select/confirm/input emit extension_ui_request and
       // park the child's extension on a promise that has NO default timeout;
@@ -486,12 +497,20 @@ export async function spawnSubagent(
       }
 
       if (event.type === "message_end" && event.message) {
-        const msg = event.message as SubagentMessage;
-
-        if (msg.role === "assistant") {
+        if (event.message.role === "assistant") {
+          const msg = event.message as AssistantMessage;
           result.usage.turns++;
           const usage = msg.usage;
           if (usage) {
+            if (usage.totalTokens || usage.cost?.total) {
+              options.onUsage?.({
+                kind: "subagent",
+                note: options.role,
+                provider: msg.provider,
+                model: msg.responseModel ?? msg.model,
+                usage,
+              });
+            }
             result.usage.input += usage.input || 0;
             result.usage.output += usage.output || 0;
             result.usage.cacheRead += usage.cacheRead || 0;

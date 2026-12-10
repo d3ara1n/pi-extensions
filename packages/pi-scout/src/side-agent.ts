@@ -61,6 +61,7 @@ export async function callSideAgent(
   try {
     const result = await rolesApi.completeWithRole(roleName, context, {
       cacheRetention: "short",
+      usageKind: "scout",
       signal,
     });
 

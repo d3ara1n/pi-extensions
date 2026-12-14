@@ -155,12 +155,9 @@ test("registers a complete provider with baseline models, standard auth, and a r
 	assert.ok(!models.some((model) => model.id === "sensenova-6.7-flash-lite"));
 	assert.ok(!models.some((model) => model.id === "deepseek-v4-flash" || model.id === "glm-5.2"));
 	assert.equal(models.find((model) => model.id === "deepseek-flash")?.name, "DeepSeek V4.1 Flash");
-	assert.deepEqual(
-		models.filter((m) => m.api === "openai-responses").map((m) => m.id).sort(),
-		["deepseek-flash", "kimi-k3", "sensenova-6.8-flash-lite"],
-	);
 	// Baseline entries are stamped for this provider.
 	for (const model of models) {
+		assert.equal(model.api, "openai-completions");
 		assert.equal(model.provider, "sensenova-plan");
 		assert.equal(model.baseUrl, "https://token.sensenova.cn/v1");
 	}
@@ -256,7 +253,7 @@ test("network phase maps the live catalog, filters image models, and publishes a
 	}
 });
 
-test("live and cached model metadata preserve the shipped API and model-specific thinking levels", async () => {
+test("live entries and old Responses snapshots use Chat Completions with model-specific efforts", async () => {
 	const provider = registeredProvider();
 	const { context, publications } = makeRefreshContext({ allowNetwork: true });
 	await withFetchStub(
@@ -271,21 +268,21 @@ test("live and cached model metadata preserve the shipped API and model-specific
 	);
 
 	const checkRouting = (models: readonly ModelLike[]) => {
-		assert.deepEqual(
-			models.filter((m) => m.api === "openai-responses").map((m) => m.id).sort(),
-			["deepseek-flash", "kimi-k3", "sensenova-6.8-flash-lite"],
-		);
-		const flash = models.find((m) => m.id === "sensenova-6.9-flash")!;
-		assert.equal(flash.api, "openai-completions");
-		assert.deepEqual(flash.thinkingLevelMap, {
-			off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max",
-		});
+		for (const model of models) {
+			assert.equal(model.api, "openai-completions");
+			assert.equal(model.compat?.supportsReasoningEffort, true);
+		}
+		for (const id of ["sensenova-6.9-flash", "deepseek-flash", "kimi-k3"]) {
+			assert.deepEqual(models.find((m) => m.id === id)?.thinkingLevelMap, {
+				off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max",
+			});
+		}
 		const lite = models.find((m) => m.id === "sensenova-6.8-flash-lite")!;
-		assert.equal(lite.thinkingLevelMap?.off, "none");
-		assert.equal(lite.thinkingLevelMap?.medium, null);
+		assert.deepEqual(lite.thinkingLevelMap, {
+			off: "none", minimal: null, low: "low", medium: "medium", high: "high", max: "max",
+		});
 		assert.equal(lite.contextWindow, 262_144);
 		const glm = models.find((m) => m.id === "glm-5.3")!;
-		assert.equal(glm.api, "openai-completions");
 		assert.equal(glm.thinkingLevelMap?.off, null);
 		assert.equal(glm.thinkingLevelMap?.medium, null);
 		assert.equal(glm.thinkingLevelMap?.max, "max");
@@ -295,8 +292,9 @@ test("live and cached model metadata preserve the shipped API and model-specific
 
 	const stale = live.map((m) => ({
 		...m,
-		api: "openai-completions",
-		thinkingLevelMap: { off: "none", medium: "medium" },
+		api: "openai-responses",
+		compat: { supportsDeveloperRole: false, promptCacheKeyMode: "disabled" },
+		thinkingLevelMap: { off: "none", minimal: null, low: null, medium: null, high: "high" },
 	}));
 	const restore = makeRefreshContext({ stored: { models: stale, checkedAt: Date.now() } });
 	await provider.refreshModels!(restore.context);

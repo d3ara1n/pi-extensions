@@ -20,9 +20,8 @@
  * static `FALLBACK_MODELS` list below is only used until the first
  * successful network refresh (or when refresh keeps failing).
  *
- * Only text-output models are registered. SenseNova 6.9 Flash supports
- * streaming tool calls, tool replay and usage on both APIs. Chat Completions
- * exposes distinct effort levels, while Responses documents a toggle.
+ * All text-output models use Chat Completions with model-specific
+ * reasoning_effort values, including on offline restore.
  *
  * Usage quota/balance reporting is not yet implemented — SenseNova does not
  * currently expose a public quota or balance API. Free during public beta.
@@ -37,7 +36,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/compat";
 
-type ChatApi = "openai-completions" | "openai-responses";
+type ChatApi = "openai-completions";
 type ChatModel = Model<ChatApi>;
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -61,9 +60,10 @@ const REASONING = {
 	high: "high",
 } as const;
 
-// 6.9 Flash maps minimal to low and medium/xhigh to high. GLM-5.3
-// accepts the same three native efforts but rejects `none` with HTTP 400.
+// 6.9 Flash and DeepSeek map medium to high. Kimi K3 has the same
+// three native efforts and SenseNova also honors `none` for Kimi.
 const LOW_HIGH_MAX = {
+	off: "none",
 	minimal: null,
 	low: "low",
 	medium: null,
@@ -72,24 +72,12 @@ const LOW_HIGH_MAX = {
 	max: "max",
 } as const;
 
-const CHAT_COMPAT = {
-	supportsDeveloperRole: false, // uses `system` role, not `developer`
-	supportsReasoningEffort: true, // required for thinkingLevelMap to emit reasoning_effort
-} as const;
-
-const RESPONSES_COMPAT = {
-	supportsDeveloperRole: false,
-	promptCacheKeyMode: "disabled",
-	supportsLongCacheRetention: false,
-} as const;
-
-// Responses supports the thinking toggle, not distinct effort levels.
-const RESPONSES_REASONING = {
-	off: "none",
-	minimal: null,
-	low: null,
-	medium: null,
-	high: "high",
+const CHAT_TRANSPORT = {
+	api: "openai-completions",
+	compat: {
+		supportsDeveloperRole: false,
+		supportsReasoningEffort: true,
+	},
 } as const;
 
 // Fallback catalog: used before the first network refresh succeeds and kept
@@ -98,7 +86,7 @@ const FALLBACK_MODELS: ChatModel[] = [
 	{
 		id: "sensenova-6.9-flash",
 		provider: PROVIDER_ID,
-		api: "openai-completions",
+		...CHAT_TRANSPORT,
 		baseUrl: BASE_URL,
 		name: "SenseNova 6.9 Flash",
 		reasoning: true,
@@ -106,13 +94,12 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
 		maxTokens: 393_216,
-		thinkingLevelMap: { ...LOW_HIGH_MAX, off: "none" },
-		compat: CHAT_COMPAT,
+		thinkingLevelMap: LOW_HIGH_MAX,
 	},
 	{
 		id: "sensenova-6.8-flash-lite",
 		provider: PROVIDER_ID,
-		api: "openai-responses",
+		...CHAT_TRANSPORT,
 		baseUrl: BASE_URL,
 		name: "SenseNova 6.8 Flash Lite",
 		reasoning: true,
@@ -120,13 +107,12 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 262_144,
 		maxTokens: 65_536,
-		thinkingLevelMap: RESPONSES_REASONING,
-		compat: RESPONSES_COMPAT,
+		thinkingLevelMap: { ...REASONING, max: "max" },
 	},
 	{
 		id: "sensenova-6.8-flash",
 		provider: PROVIDER_ID,
-		api: "openai-completions",
+		...CHAT_TRANSPORT,
 		baseUrl: BASE_URL,
 		name: "SenseNova 6.8 Flash",
 		reasoning: true,
@@ -135,12 +121,11 @@ const FALLBACK_MODELS: ChatModel[] = [
 		contextWindow: 1_048_576,
 		maxTokens: 131_072,
 		thinkingLevelMap: REASONING,
-		compat: CHAT_COMPAT,
 	},
 	{
 		id: "deepseek-flash",
 		provider: PROVIDER_ID,
-		api: "openai-responses",
+		...CHAT_TRANSPORT,
 		baseUrl: BASE_URL,
 		name: "DeepSeek V4.1 Flash",
 		reasoning: true,
@@ -148,13 +133,12 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
 		maxTokens: 393_216,
-		thinkingLevelMap: RESPONSES_REASONING,
-		compat: RESPONSES_COMPAT,
+		thinkingLevelMap: LOW_HIGH_MAX,
 	},
 	{
 		id: "glm-5.3",
 		provider: PROVIDER_ID,
-		api: "openai-completions",
+		...CHAT_TRANSPORT,
 		baseUrl: BASE_URL,
 		name: "GLM-5.3",
 		reasoning: true,
@@ -163,12 +147,11 @@ const FALLBACK_MODELS: ChatModel[] = [
 		contextWindow: 1_048_576,
 		maxTokens: 131_072,
 		thinkingLevelMap: { ...LOW_HIGH_MAX, off: null },
-		compat: CHAT_COMPAT,
 	},
 	{
 		id: "kimi-k3",
 		provider: PROVIDER_ID,
-		api: "openai-responses",
+		...CHAT_TRANSPORT,
 		baseUrl: BASE_URL,
 		name: "Kimi K3",
 		reasoning: true,
@@ -176,8 +159,7 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
 		maxTokens: 131_072,
-		thinkingLevelMap: RESPONSES_REASONING,
-		compat: RESPONSES_COMPAT,
+		thinkingLevelMap: LOW_HIGH_MAX,
 	},
 ];
 
@@ -189,9 +171,8 @@ function modelWire(
 	reasoning: boolean,
 ): Pick<ChatModel, "api" | "thinkingLevelMap" | "compat"> {
 	return {
-		api: known?.api ?? "openai-completions",
+		...CHAT_TRANSPORT,
 		thinkingLevelMap: reasoning ? (known?.thinkingLevelMap ?? REASONING) : undefined,
-		compat: known?.compat ?? CHAT_COMPAT,
 	};
 }
 
@@ -263,11 +244,10 @@ function remoteToChatModel(model: RemoteModel): ChatModel {
 }
 
 /**
- * Whether a persisted entry is one of this channel's chat models. Entries
- * written before the complete-provider rewrite (no provider/api stamps)
- * fail this check and are dropped by the restore phase.
+ * Accept both snapshot formats. Restore replaces the cached transport and
+ * effort map before publishing the models, even without network access.
  */
-function isOwnChatModel(raw: unknown): raw is ChatModel {
+function isOwnChatModel(raw: unknown): raw is Model<ChatApi | "openai-responses"> {
 	if (!raw || typeof raw !== "object") return false;
 	const m = raw as Record<string, unknown>;
 	return (

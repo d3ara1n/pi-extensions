@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@d3ara1n/pi-provider-sensenova)](https://www.npmjs.com/package/@d3ara1n/pi-provider-sensenova) [![npm downloads](https://img.shields.io/npm/dm/@d3ara1n/pi-provider-sensenova)](https://www.npmjs.com/package/@d3ara1n/pi-provider-sensenova) [![license](https://img.shields.io/npm/l/@d3ara1n/pi-provider-sensenova)](https://www.npmjs.com/package/@d3ara1n/pi-provider-sensenova)
 
-SenseNova (商汤日日新) provider for [Pi Coding Agent](https://pi.dev) — registers the SenseNova Token Plan models via OpenAI-compatible API.
+SenseNova (商汤日日新) provider for [Pi Coding Agent](https://pi.dev) — all Token Plan chat models use the OpenAI-compatible Chat Completions API.
 
 ## Provider
 
@@ -24,16 +24,16 @@ Image-generation models (e.g. `sensenova-u1.5-lite`, `sensenova-u1-fast`) are in
 
 The shipped catalog provides these defaults. Live metadata takes precedence for input modalities and token limits.
 
-| Model ID | Input | Context | Max output | API | Thinking in pi |
-|---|---|---:|---:|---|---|
-| `sensenova-6.9-flash` | Text, image | 1M | 384K | Chat Completions | off, low, high, max |
-| `sensenova-6.8-flash` | Text, image | 1M | 128K | Chat Completions | off, low, medium, high |
-| `sensenova-6.8-flash-lite` | Text, image | 256K | 64K | Responses | off, high |
-| `deepseek-flash` | Text, image | 1M | 384K | Responses | off, high |
-| `kimi-k3` | Text | 1M | 128K | Responses | off, high |
-| `glm-5.3` | Text | 1M | 128K | Chat Completions | low, high, max |
+| Model ID | Input | Context | Max output | Thinking in pi |
+|---|---|---:|---:|---|
+| `sensenova-6.9-flash` | Text, image | 1M | 384K | off, low, high, max |
+| `sensenova-6.8-flash` | Text, image | 1M | 128K | off, low, medium, high |
+| `sensenova-6.8-flash-lite` | Text, image | 256K | 64K | off, low, medium, high, max |
+| `deepseek-flash` | Text, image | 1M | 384K | off, low, high, max |
+| `kimi-k3` | Text | 1M | 128K | off, low, high, max |
+| `glm-5.3` | Text | 1M | 128K | low, high, max |
 
-SenseNova 6.9 Flash uses Chat Completions to expose all three native reasoning levels. On Responses, `high` turns thinking on at the model's default effort. Newly discovered models default to Chat Completions with off, low, medium and high when reasoning is available.
+The provider sends thinking levels as `reasoning_effort`, with `off` mapped to `none`. Newly discovered models default to off, low, medium and high when reasoning is available.
 
 ## Installation
 
@@ -73,7 +73,7 @@ The Token Plan is currently in **free public beta** — no credit card required,
 
 ## Dependencies
 
-None — this is a standalone provider with no pi-extension dependencies. It uses pi's built-in Responses and Chat Completions transports.
+None — this is a standalone provider with no pi-extension dependencies. It uses pi's built-in Chat Completions transport.
 
 ## Usage Quota Reporting
 

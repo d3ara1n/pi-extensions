@@ -261,6 +261,7 @@ test("live and cached model metadata preserve the shipped API and model-specific
 	const { context, publications } = makeRefreshContext({ allowNetwork: true });
 	await withFetchStub(
 		{ data: [
+			{ id: "sensenova-6.9-flash" },
 			{ id: "sensenova-6.8-flash-lite", context_length: 262_144 },
 			{ id: "deepseek-flash" },
 			{ id: "kimi-k3" },
@@ -274,6 +275,11 @@ test("live and cached model metadata preserve the shipped API and model-specific
 			models.filter((m) => m.api === "openai-responses").map((m) => m.id).sort(),
 			["deepseek-flash", "kimi-k3", "sensenova-6.8-flash-lite"],
 		);
+		const flash = models.find((m) => m.id === "sensenova-6.9-flash")!;
+		assert.equal(flash.api, "openai-completions");
+		assert.deepEqual(flash.thinkingLevelMap, {
+			off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max",
+		});
 		const lite = models.find((m) => m.id === "sensenova-6.8-flash-lite")!;
 		assert.equal(lite.thinkingLevelMap?.off, "none");
 		assert.equal(lite.thinkingLevelMap?.medium, null);
@@ -367,12 +373,30 @@ test("forced refresh bypasses the freshness window", async () => {
 test("missing remote metadata falls back to shipped specs for known ids", async () => {
 	const provider = registeredProvider();
 	const { context } = makeRefreshContext({ allowNetwork: true });
-	await withFetchStub({ data: [{ id: "kimi-k3" }] }, () => provider.refreshModels!(context));
-	const kimi = provider.getModels().find((m) => m.id === "kimi-k3");
+	const data = [
+		{ id: "sensenova-6.9-flash" },
+		{ id: "sensenova-6.8-flash" },
+		{ id: "deepseek-flash" },
+		{ id: "kimi-k3" },
+	];
+	await withFetchStub({ data }, () => provider.refreshModels!(context));
+	const models = provider.getModels();
+	for (const id of ["sensenova-6.9-flash", "deepseek-flash"]) {
+		const model = models.find((m) => m.id === id);
+		assert.ok(model);
+		assert.equal(model.contextWindow, 1_048_576);
+		assert.equal(model.maxTokens, 393_216);
+		assert.deepEqual(model.input, ["text", "image"]);
+	}
+	const flash = models.find((m) => m.id === "sensenova-6.8-flash");
+	assert.ok(flash);
+	assert.equal(flash.contextWindow, 1_048_576);
+	assert.equal(flash.maxTokens, 131_072);
+	const kimi = models.find((m) => m.id === "kimi-k3");
 	assert.ok(kimi);
 	assert.equal(kimi.name, "Kimi K3");
 	assert.equal(kimi.contextWindow, 1_048_576);
-	assert.equal(kimi.maxTokens, 65_536);
+	assert.equal(kimi.maxTokens, 131_072);
 	assert.deepEqual(kimi.input, ["text"]);
 });
 

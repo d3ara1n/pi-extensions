@@ -22,9 +22,18 @@ The model catalog is **refreshed from the live SenseNova API** (`GET /v1/models`
 
 Image-generation models (e.g. `sensenova-u1.5-lite`, `sensenova-u1-fast`) are intentionally not registered — their output modality is image, not chat.
 
-`sensenova-6.8-flash-lite`, `deepseek-flash`, and `kimi-k3` use the Responses API and expose thinking as an on/off toggle.
-Other chat models use Chat Completions. They default to `low` / `medium` / `high` and off.
-`glm-5.3` supports only `low` / `high` / `max`, so thinking cannot be turned off.
+The shipped catalog provides these defaults. Live metadata takes precedence for input modalities and token limits.
+
+| Model ID | Input | Context | Max output | API | Thinking in pi |
+|---|---|---:|---:|---|---|
+| `sensenova-6.9-flash` | Text, image | 1M | 384K | Chat Completions | off, low, high, max |
+| `sensenova-6.8-flash` | Text, image | 1M | 128K | Chat Completions | off, low, medium, high |
+| `sensenova-6.8-flash-lite` | Text, image | 256K | 64K | Responses | off, high |
+| `deepseek-flash` | Text, image | 1M | 384K | Responses | off, high |
+| `kimi-k3` | Text | 1M | 128K | Responses | off, high |
+| `glm-5.3` | Text | 1M | 128K | Chat Completions | low, high, max |
+
+SenseNova 6.9 Flash uses Chat Completions to expose all three native reasoning levels. On Responses, `high` turns thinking on at the model's default effort. Newly discovered models default to Chat Completions with off, low, medium and high when reasoning is available.
 
 ## Installation
 

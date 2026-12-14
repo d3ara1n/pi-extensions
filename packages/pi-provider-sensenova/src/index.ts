@@ -20,10 +20,9 @@
  * static `FALLBACK_MODELS` list below is only used until the first
  * successful network refresh (or when refresh keeps failing).
  *
- * Only text-output models are registered. Responses is used for the models
- * listed in SenseNova's Responses API reference. Flash Lite passed live
- * streaming, thinking on/off, and tool replay with pi's transport; live
- * probes for DeepSeek Flash and Kimi K3 were rate-limited.
+ * Only text-output models are registered. SenseNova 6.9 Flash supports
+ * streaming tool calls, tool replay and usage on both APIs. Chat Completions
+ * exposes distinct effort levels, while Responses documents a toggle.
  *
  * Usage quota/balance reporting is not yet implemented — SenseNova does not
  * currently expose a public quota or balance API. Free during public beta.
@@ -53,9 +52,8 @@ const REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
 
+// Chat Completions defaults for 6.8 Flash and newly discovered models.
 const REASONING = {
-	// Gateway-default enum, live-verified for every model except glm-5.3:
-	// SenseNova rejects pi's `minimal` level. The API accepts low/medium/high/none.
 	off: "none",
 	minimal: null,
 	low: "low",
@@ -63,12 +61,9 @@ const REASONING = {
 	high: "high",
 } as const;
 
-// glm-5.3 deviates: live-verified 2026-11-06, its reasoning_effort enum is
-// low/high/max only — `none` and `medium` are rejected with HTTP 400 — so
-// thinking cannot be turned off (off: null). Matches zai.json native and
-// Unisound's per-model docs for the same model.
-const REASONING_GLM_53 = {
-	off: null,
+// 6.9 Flash maps minimal to low and medium/xhigh to high. GLM-5.3
+// accepts the same three native efforts but rejects `none` with HTTP 400.
+const LOW_HIGH_MAX = {
 	minimal: null,
 	low: "low",
 	medium: null,
@@ -101,7 +96,20 @@ const RESPONSES_REASONING = {
 // whenever the live catalog cannot be fetched (offline, HTTP errors, aborts).
 const FALLBACK_MODELS: ChatModel[] = [
 	{
-		// In the live catalog since 2026-10 (re-checked 2026-11-06).
+		id: "sensenova-6.9-flash",
+		provider: PROVIDER_ID,
+		api: "openai-completions",
+		baseUrl: BASE_URL,
+		name: "SenseNova 6.9 Flash",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: ZERO_COST,
+		contextWindow: 1_048_576,
+		maxTokens: 393_216,
+		thinkingLevelMap: { ...LOW_HIGH_MAX, off: "none" },
+		compat: CHAT_COMPAT,
+	},
+	{
 		id: "sensenova-6.8-flash-lite",
 		provider: PROVIDER_ID,
 		api: "openai-responses",
@@ -116,9 +124,6 @@ const FALLBACK_MODELS: ChatModel[] = [
 		compat: RESPONSES_COMPAT,
 	},
 	{
-		// New in the live catalog (first seen 2026-11); same family contract
-		// as 6.8-flash-lite (text+image, 256K/64K, gateway effort enum
-		// verified live — none/low accepted).
 		id: "sensenova-6.8-flash",
 		provider: PROVIDER_ID,
 		api: "openai-completions",
@@ -127,29 +132,26 @@ const FALLBACK_MODELS: ChatModel[] = [
 		reasoning: true,
 		input: ["text", "image"],
 		cost: ZERO_COST,
-		contextWindow: 262_144,
-		maxTokens: 65_536,
+		contextWindow: 1_048_576,
+		maxTokens: 131_072,
 		thinkingLevelMap: REASONING,
 		compat: CHAT_COMPAT,
 	},
 	{
-		// New in the live catalog (first seen 2026-10).
 		id: "deepseek-flash",
 		provider: PROVIDER_ID,
 		api: "openai-responses",
 		baseUrl: BASE_URL,
 		name: "DeepSeek V4.1 Flash",
 		reasoning: true,
-		input: ["text"],
+		input: ["text", "image"],
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
-		maxTokens: 65_536,
+		maxTokens: 393_216,
 		thinkingLevelMap: RESPONSES_REASONING,
 		compat: RESPONSES_COMPAT,
 	},
 	{
-		// New in the live catalog (first seen 2026-11). Per-model effort enum
-		// low/high/max (see REASONING_GLM_53); catalog 1M/128K.
 		id: "glm-5.3",
 		provider: PROVIDER_ID,
 		api: "openai-completions",
@@ -160,12 +162,10 @@ const FALLBACK_MODELS: ChatModel[] = [
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
 		maxTokens: 131_072,
-		thinkingLevelMap: REASONING_GLM_53,
+		thinkingLevelMap: { ...LOW_HIGH_MAX, off: null },
 		compat: CHAT_COMPAT,
 	},
 	{
-		// Catalog (2026-10) now reports text-only input and 64K max output;
-		// earlier specs advertised text+image / 1M output — catalog wins.
 		id: "kimi-k3",
 		provider: PROVIDER_ID,
 		api: "openai-responses",
@@ -175,13 +175,10 @@ const FALLBACK_MODELS: ChatModel[] = [
 		input: ["text"],
 		cost: ZERO_COST,
 		contextWindow: 1_048_576,
-		maxTokens: 65_536,
+		maxTokens: 131_072,
 		thinkingLevelMap: RESPONSES_REASONING,
 		compat: RESPONSES_COMPAT,
 	},
-	// sensenova-6.7-flash-lite, deepseek-v4-pro and deepseek-v4.1-flash are
-	// delisted (absent from the live catalog since 2026-10/2026-11) — removed;
-	// they re-register automatically if they return.
 ];
 
 /** Shipped specs by model id, used to fill gaps in live catalog entries. */

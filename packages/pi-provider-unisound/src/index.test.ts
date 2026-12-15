@@ -125,7 +125,7 @@ test("registers two independent providers with channel-specific offline catalogs
 
 	assert.equal(payg.name, "Unisound MaaS");
 	assert.equal(payg.baseUrl, BASE_URL);
-	assert.equal(plan.name, "Unisound MaaS (Token Plan)");
+	assert.equal(plan.name, "Unisound MaaS (U Plan)");
 
 	const paygFlash = payg.getModels().find((m) => m.id === "u2-flash")!;
 	assert.deepEqual(paygFlash.cost, { input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 });

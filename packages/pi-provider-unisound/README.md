@@ -2,23 +2,27 @@
 
 [![npm version](https://img.shields.io/npm/v/@d3ara1n/pi-provider-unisound)](https://www.npmjs.com/package/@d3ara1n/pi-provider-unisound) [![npm downloads](https://img.shields.io/npm/dm/@d3ara1n/pi-provider-unisound)](https://www.npmjs.com/package/@d3ara1n/pi-provider-unisound) [![license](https://img.shields.io/npm/l/@d3ara1n/pi-provider-unisound)](https://www.npmjs.com/package/@d3ara1n/pi-provider-unisound)
 
-Unisound (云知声) MaaS provider for [Pi Coding Agent](https://pi.dev) — registers separate pay-as-you-go and Token Plan model catalogs via the platform's OpenAI-compatible API.
+Unisound (云知声) MaaS provider for [Pi Coding Agent](https://pi.dev) — registers separate pay-as-you-go and U Plan model catalogs via the platform's OpenAI-compatible API.
 
 ## Providers
 
 | Provider ID | Name | Billing | API Key Env |
 |---|---|---|---|
 | `unisound` | Unisound MaaS | Pay-as-you-go | `$UNISOUND_API_KEY` |
-| `unisound-plan` | Unisound MaaS (Token Plan) | Subscription | `$UNISOUND_PLAN_API_KEY` |
+| `unisound-plan` | Unisound MaaS (U Plan) | Subscription | `$UNISOUND_PLAN_API_KEY` |
 
-Both channels share the endpoint `https://maas-api.unisound.com/v1`. The keys are **not interchangeable**: pay-as-you-go keys come from *Metered & Packs → API Key Management*, Token Plan keys from *Subscription Management*.
+Both channels share `https://maas-api.unisound.com/v1`. Each requires its own key.
 
-> **Token Plan usage restriction**: plan quota may only be used inside coding tools (U2Claw, OpenClaw, OpenCode and equivalents like pi). Using the plan key for non-coding automation or application backends is considered abuse and may get the key blocked.
+### U Plan and existing Token Plan subscriptions
+
+[U Plan](https://maas.unisound.com/docs/token-plan/overview) offers Free, Standard and Plus tiers. U2 Flash and U2 Med draw from a rolling five-hour points allowance and a weekly allowance. U2 RadiMed has a separate allowance for the subscription period.
+
+Unisound has discontinued Token Plan sales and renewals. Existing subscriptions remain valid until expiry, and [Unisound requires you to wait until then](https://maas.unisound.com/docs/token-plan/upgrade-notice) before switching. Keep `unisound-plan` as the provider ID. After activating U Plan, check the dedicated key in Subscription Management and update `/login` or `UNISOUND_PLAN_API_KEY` if it differs. Run `pi update --models` to refresh the catalog.
 
 ## Models
 
 Each channel **refreshes its own catalog** from `GET /v1/models`. The same
-base URL can return different lists for pay-as-you-go and Token Plan keys.
+base URL can return different lists for pay-as-you-go and U Plan keys.
 The lists may also vary with account access.
 
 - **Network refresh**: each registration fetches the live catalog with its
@@ -35,9 +39,9 @@ The lists may also vary with account access.
   thinking).
 - **Fallback**: only when there is no cached or live catalog, use the
   channel's shipped IDs. Pay-as-you-go defaults to the full known catalog.
-  Token Plan defaults to `u2-flash`, `u2-med`, and `u2-radimed`. These
+  U Plan defaults to `u2-flash`, `u2-med`, and `u2-radimed`. These
   lists do not filter models returned by a live refresh.
-- **API selection**: Token Plan uses Responses for those three models.
+- **API selection**: U Plan uses Responses for those three models.
   Other combinations use Chat Completions.
 
 ### Chat Completions reasoning settings (shipped specs)
@@ -58,7 +62,7 @@ The lists may also vary with account access.
 | others | on/off (`thinking.type`) — levels unverified |
 
 `u2-radimed` is registered without thinking. Pay-as-you-go U2 pricing is
-in [Pricing](#pricing); Token Plan models and third-party models without
+in [Pricing](#pricing). U Plan models and third-party models without
 published prices have zero cost estimates in pi.
 
 ## Compatibility
@@ -72,7 +76,7 @@ published prices have zero cost estimates in pi.
 
 ## Pricing
 
-pi tracks cost in USD. Unisound lists CNY prices, so `cost` fields are FX-converted estimates (~7.1 CNY/USD) for pi's status-bar display only — not real billing. List prices (input / cache-hit / output, CNY per million tokens): `u2-flash` 1/0.2/2 (limited-time promos such as the Sept–Oct 2026 free month excluded), `u2` 1/0.02/2, `u2-med` 8/2/28, `u2-radimed` 15/4/20. Token Plan models have subscription billing → `cost` 0. Cache-write pricing is not published.
+pi tracks cost in USD. Unisound lists CNY prices, so `cost` fields are FX-converted estimates (~7.1 CNY/USD) for pi's status-bar display only — not real billing. List prices (input / cache-hit / output, CNY per million tokens): `u2-flash` 1/0.2/2 (limited-time promos such as the Sept–Oct 2026 free month excluded), `u2` 1/0.02/2, `u2-med` 8/2/28, `u2-radimed` 15/4/20. U Plan models have subscription billing → `cost` 0. Cache-write pricing is not published.
 
 ## Installation
 
@@ -96,10 +100,10 @@ Set your API key (pay-as-you-go):
 export UNISOUND_API_KEY="sk-..."
 ```
 
-Or for the Token Plan:
+For U Plan, use the dedicated subscription key.
 
 ```bash
-export UNISOUND_PLAN_API_KEY="sk-..."
+export UNISOUND_PLAN_API_KEY="your-u-plan-key"
 ```
 
 Or use `/login` in pi to store them in `~/.pi/agent/auth.json`:
@@ -107,17 +111,16 @@ Or use `/login` in pi to store them in `~/.pi/agent/auth.json`:
 ```json
 {
   "unisound": { "type": "api_key", "key": "sk-..." },
-  "unisound-plan": { "type": "api_key", "key": "sk-..." }
+  "unisound-plan": { "type": "api_key", "key": "your-u-plan-key" }
 }
 ```
 
-Then switch models with `/model unisound/u2-flash` or `/model unisound-plan/kimi-k3`.
+Then switch models with `/model unisound/u2-flash` or `/model unisound-plan/u2-flash`.
 
 ## Getting an API Key
 
-1. Visit the [Unisound MaaS platform](https://maas.unisound.com)
-2. Pay-as-you-go: Metered & Packs → API Key Management
-3. Token Plan: subscribe on the [Token Plan](https://maas.unisound.com/token-plan) page, then Subscription Management → dedicated API key
+- For pay-as-you-go, create a key in [API Key Management](https://maas.unisound.com/admin/project/api-key).
+- For U Plan, claim the free tier or subscribe on the [U Plan page](https://maas.unisound.com/token-plan), then copy the automatically assigned key from [Subscription Management → U Plan](https://maas.unisound.com/admin/subscript).
 
 Note that model access is scoped per key — a key without permission for a model returns `no model <id> permission`.
 
@@ -127,4 +130,4 @@ None — this is a standalone provider with no pi-extension dependencies. It use
 
 ## Usage Quota Reporting
 
-Not yet implemented — Unisound MaaS does not currently expose a public quota or balance API. Token Plan credits are visible only in the web console (Subscription Management). When one becomes available, quota reporting will be added via `@d3ara1n/pi-usage-block-core`.
+Check U Plan points in [Subscription Management](https://maas.unisound.com/admin/subscript). Unisound does not document a quota or balance endpoint for model API keys. This extension does not access your console session.

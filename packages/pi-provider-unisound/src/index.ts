@@ -7,10 +7,10 @@
  * delegating streaming to pi's built-in OpenAI-compatible transports:
  *
  *  - `unisound`       — pay-as-you-go (maas-api.unisound.com/v1)
- *  - `unisound-plan`  — Token Plan subscription
+ *  - `unisound-plan`  — U Plan subscription
  *
- * Model catalogs can differ by channel, even on the same base URL. Token
- * Plan keys are dedicated and may only be used inside coding tools.
+ * Model catalogs can differ by channel, even on the same base URL.
+ * U Plan requires a dedicated key from Subscription Management.
  *
  * Authentication is pi-ai's standard `envApiKeyAuth`: a stored `/login`
  * credential owns the channel; the ambient `UNISOUND_API_KEY` /
@@ -25,7 +25,7 @@
  * catalog as returned; the shipped ID lists are only for offline fallback.
  * `context_window` and `max_output` come from the catalog when available.
  *
- * The tested Token Plan key lists U2 Flash, U2 Med and U2 RadiMed. All three
+ * The tested subscription key lists U2 Flash, U2 Med and U2 RadiMed. All three
  * completed Responses streams. U2 Flash also passed a two-turn tool call
  * through pi. Pay-as-you-go remains on Chat Completions: an unpaid balance
  * prevented Responses verification with that key.
@@ -322,7 +322,7 @@ const MODEL_SPECS: Record<string, ModelSpec> = {
 	},
 	"glm-5.2": {
 		// Docs + pi built-in native entries (zai.json) agree on high/max only;
-		// reasoning_effort honored per Token Plan docs.
+		// The gateway honors reasoning_effort for this model.
 		name: "GLM-5.2",
 		reasoning: true,
 		input: ["text"],
@@ -800,11 +800,11 @@ export default function (pi: ExtensionAPI) {
 		makeChannelProvider({ id: "unisound", name: "Unisound MaaS", apiKeyEnv: "UNISOUND_API_KEY", channel: "payg" }),
 	);
 
-	// Token Plan subscription channel (dedicated API key, coding tools only)
+	// U Plan subscription channel (dedicated API key)
 	pi.registerProvider(
 		makeChannelProvider({
 			id: "unisound-plan",
-			name: "Unisound MaaS (Token Plan)",
+			name: "Unisound MaaS (U Plan)",
 			apiKeyEnv: "UNISOUND_PLAN_API_KEY",
 			channel: "plan",
 		}),

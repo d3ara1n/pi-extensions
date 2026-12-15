@@ -13,6 +13,9 @@
     "pi-extension"
   ],
   "main": "src/index.ts",
+  "dependencies": {
+    "@d3ara1n/pi-usage-block-core": "*"
+  },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
   },

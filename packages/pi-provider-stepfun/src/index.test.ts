@@ -1,5 +1,6 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
+import { usageRegistry } from "@d3ara1n/pi-usage-block-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import register from "./index.ts";
 
@@ -52,9 +53,14 @@ interface ProviderLike {
 	refreshModels?: (context: RefreshContextLike) => Promise<void>;
 }
 
-function registeredProviders(): Record<string, ProviderLike> {
+type Handler = (event: unknown, context: unknown) => void;
+
+function registeredProviders(handlers = new Map<string, Handler>()): Record<string, ProviderLike> {
 	const providers: Record<string, ProviderLike> = {};
 	register({
+		on(event: string, handler: Handler) {
+			handlers.set(event, handler);
+		},
 		registerProvider(provider: ProviderLike) {
 			providers[provider.id] = provider;
 		},
@@ -126,6 +132,65 @@ async function withFetchStub(response: unknown, urls: string[], run: () => Promi
 		globalThis.fetch = original;
 	}
 }
+
+test("usage queries use the current key for each billing channel and distinguish expiry from reset", async (t) => {
+	const handlers = new Map<string, Handler>();
+	registeredProviders(handlers);
+	const keys = new Map([["stepfun", "payg-key"], ["stepfun-plan", "plan-key"]]);
+	const modelRegistry = {
+		getProviderAuthStatus: (id: string) => ({ configured: keys.has(id) }),
+		getApiKeyForProvider: async (id: string) => keys.get(id),
+	};
+	const shutdown = () => handlers.get("session_shutdown")!({}, {});
+	t.after(shutdown);
+	handlers.get("session_start")!({}, { modelRegistry });
+	const payg = usageRegistry.get("stepfun");
+	const plan = usageRegistry.get("stepfun-plan");
+	assert.ok(payg?.kind === "balance" && payg.fetchBalance);
+	assert.ok(plan?.kind === "quota" && plan.fetchUsage);
+
+	const reset = 1_900_000_000_000;
+	let quota: unknown = {
+		state: "known",
+		windows: [],
+		credit_buckets: [
+			{ type: "subscription", used_percent: 38.5625, resets_at_ms: null, expires_at_ms: reset },
+			{ type: "topup", used_percent: 0, resets_at_ms: null },
+		],
+	};
+	const calls: string[][] = [];
+	t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+		calls.push([url, new Headers(init.headers).get("Authorization")!]);
+		return Response.json(url === `${STANDARD_BASE}/accounts` ? { balance: 0, total_voucher_balance: 26 } : { quota });
+	});
+	assert.deepEqual(await payg.fetchBalance(), { amount: 0, currency: "CNY" });
+	keys.set("stepfun-plan", "new-plan-key");
+	assert.deepEqual(await plan.fetchUsage(), [
+		{ period: "subscription", used: 38.5625, limit: 100, unit: "credits" },
+		{ period: "topup", used: 0, limit: 100, unit: "credits" },
+	]);
+	assert.deepEqual(calls, [
+		[`${STANDARD_BASE}/accounts`, "Bearer payg-key"],
+		[`${PLAN_BASE}/usage`, "Bearer new-plan-key"],
+	]);
+
+	quota = {
+		state: "known",
+		credit_buckets: [],
+		windows: [
+			{ id: "five_hour", limited: true, used_percent: 100, resets_at_ms: reset },
+			{ id: "weekly", limited: false, used_percent: null },
+		],
+	};
+	assert.deepEqual(await plan.fetchUsage(), [
+		{ period: "5h", used: 100, limit: 100, unit: "requests", resetAt: new Date(reset) },
+	]);
+	quota = { state: "partial", windows: [], credit_buckets: null };
+	assert.deepEqual(await plan.fetchUsage(), []);
+	shutdown();
+	assert.equal(usageRegistry.get("stepfun"), undefined);
+	assert.equal(usageRegistry.get("stepfun-plan"), undefined);
+});
 
 test("registers two independent complete providers with channel-specific catalogs", () => {
 	const providers = registeredProviders();

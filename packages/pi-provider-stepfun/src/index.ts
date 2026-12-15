@@ -51,6 +51,7 @@ import {
 	type ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/compat";
+import { registerUsage } from "./usage.ts";
 
 type ChatApi = "openai-completions" | "openai-responses";
 type ChatModel = Model<ChatApi>;
@@ -448,25 +449,21 @@ function makeChannelProvider(channel: ChannelOptions): Provider<ChatApi> {
 // ── Entry point ───────────────────────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
-	// Pay-as-you-go channel
-	pi.registerProvider(
-		makeChannelProvider({
-			id: "stepfun",
-			name: "StepFun",
-			baseUrl: STANDARD_BASE,
-			apiKeyEnv: "STEP_API_KEY",
-			baseline: buildModels("stepfun", STANDARD_BASE, SHARED_MODELS, STANDARD_ONLY),
-		}),
-	);
-
-	// Step Plan subscription channel
-	pi.registerProvider(
-		makeChannelProvider({
-			id: "stepfun-plan",
-			name: "StepFun (Step Plan)",
-			baseUrl: PLAN_BASE,
-			apiKeyEnv: "STEP_PLAN_API_KEY",
-			baseline: buildModels("stepfun-plan", PLAN_BASE, SHARED_MODELS),
-		}),
-	);
+	const standard: ChannelOptions = {
+		id: "stepfun",
+		name: "StepFun",
+		baseUrl: STANDARD_BASE,
+		apiKeyEnv: "STEP_API_KEY",
+		baseline: buildModels("stepfun", STANDARD_BASE, SHARED_MODELS, STANDARD_ONLY),
+	};
+	const plan: ChannelOptions = {
+		id: "stepfun-plan",
+		name: "StepFun (Step Plan)",
+		baseUrl: PLAN_BASE,
+		apiKeyEnv: "STEP_PLAN_API_KEY",
+		baseline: buildModels("stepfun-plan", PLAN_BASE, SHARED_MODELS),
+	};
+	pi.registerProvider(makeChannelProvider(standard));
+	pi.registerProvider(makeChannelProvider(plan));
+	registerUsage(pi, standard, plan);
 }

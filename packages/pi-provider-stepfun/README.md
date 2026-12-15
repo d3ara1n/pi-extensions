@@ -123,6 +123,17 @@ Or store it through `/login`, or manually in `~/.pi/agent/auth.json`:
 }
 ```
 
+## Balance and quota
+
+For the status bar and `/usage`, install the optional display extension with `pi install npm:@d3ara1n/pi-usage-block`, or add `/absolute/path/to/pi-extensions/packages/pi-usage-block` to `extensions`. Load StepFun first for an immediate status update at startup. Reload pi after configuring a new channel.
+
+| Provider | Display | Source |
+|---|---|---|
+| `stepfun` | Available balance in CNY | [`GET /v1/accounts`](https://platform.stepfun.com/docs/zh/api-reference/accounts/get) |
+| `stepfun-plan` | Percentage used per subscription or top-up Credit bucket, or per five-hour and weekly window on legacy Coding Plan | [`GET /step_plan/v1/usage`](https://platform.stepfun.com/docs/zh/step-plan/usage) |
+
+Each query uses the channel's current pi credential. A countdown appears only when StepFun reports a reset time. Subscription and top-up expiry dates do not imply a reset. The provider has no polling timer of its own.
+
 ## Notes
 
 - **The Step 3.x Flash models always reason.** Turning thinking off in pi only omits the reasoning parameter — the model still thinks at its default level. This is a model characteristic, not something the provider can disable. `step-1o-turbo-vision` does not reason.
@@ -130,4 +141,5 @@ Or store it through `/login`, or manually in `~/.pi/agent/auth.json`:
 
 ## Dependencies
 
-None — standalone provider with no pi-extension dependencies. It uses pi's built-in `openai-responses` and `openai-completions` transports.
+- [`@d3ara1n/pi-usage-block-core`](../pi-usage-block-core) — Shared usage registry, installed automatically by npm.
+- [`@d3ara1n/pi-usage-block`](../pi-usage-block) — Optional status bar and `/usage` display. See [Balance and quota](#balance-and-quota).

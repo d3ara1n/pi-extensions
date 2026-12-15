@@ -18,7 +18,7 @@
  */
 
 /** Unit of measurement, shared by quota windows and balances. */
-export type UsageUnit = "requests" | "tokens" | "dollars";
+export type UsageUnit = "requests" | "tokens" | "dollars" | "credits";
 
 /** Response headers passed to `parseHeaders` (names are lower-cased). */
 export type Headers = Record<string, string>;

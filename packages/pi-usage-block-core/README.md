@@ -30,7 +30,7 @@ npm install @d3ara1n/pi-usage-block-core
 Shared unit of measurement:
 
 ```ts
-type UsageUnit = "requests" | "tokens" | "dollars";
+type UsageUnit = "requests" | "tokens" | "dollars" | "credits";
 ```
 
 ### `QuotaWindow` — `kind: "quota"`

@@ -325,7 +325,7 @@ interface QuotaWindow {            // kind: "quota"
   period: string;                  // Label, e.g. "5h", "daily"
   used: number;                    // Amount consumed (or percentage if limit=100)
   limit: number;                   // Maximum (use 100 for percentage-only)
-  unit: "requests" | "tokens" | "dollars";
+  unit: "requests" | "tokens" | "dollars" | "credits";
   resetAt?: Date;                  // When quota resets
 }
 

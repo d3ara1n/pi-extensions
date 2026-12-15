@@ -265,20 +265,9 @@ When writing a new pi provider (`pi-provider-xxx`), follow the verification meth
 
 ### Testing and Reloading After Changes
 
-After editing extension source under `packages/*/src/**` or modifying `extensions` in `~/.pi/agent/settings.json`, **the user must manually reload** pi—pi loads extensions at startup and does not hot-reload at runtime.
+Run type checks and relevant isolated tests directly after editing. Fresh processes read the current source and need no pi reload or user confirmation.
 
-After finishing an extension change, **do not test immediately**; remind the user first:
-
-- Run `/reload` to reload extensions, or restart pi.
-- Wait for the user to confirm reload completion before testing.
-
-This is critical for features that **require LLM interaction to verify** (new tools/commands, modified prompts, etc.)—testing before reload hits stale code and produces misleading results.
-
-Agent boundaries:
-
-- Edit source and run `npx tsc --noEmit` to verify types — inside the project, agent-autonomous.
-- Add the extension path to `settings.json` (touching only that array).
-- Never run `pi --reload` or kill/restart the pi process — reloading is always manual by the user.
+An existing pi session keeps its loaded extensions until the user runs `/reload` or restarts pi. Mention this only when verification depends on that session picking up changes to extension code or the `extensions` list. Leave control of the running session to the user.
 
 ---
 

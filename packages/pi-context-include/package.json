@@ -1,6 +1,6 @@
 {
   "name": "@d3ara1n/pi-context-include",
-  "version": "3.0.0",
+  "version": "0.0.0",
   "type": "module",
   "description": "@path syntax for AGENTS.md — include files by reference with recursive resolution",
   "homepage": "https://github.com/d3ara1n/pi-extensions/tree/main/packages/pi-context-include#readme",

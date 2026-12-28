@@ -1,6 +1,6 @@
 {
   "name": "@d3ara1n/pi-command-palette-core",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "type": "module",
   "description": "Shared types and singleton registry for pi-command-palette — let any extension register native palette entries with direct callbacks",
   "homepage": "https://github.com/d3ara1n/pi-extensions/tree/main/packages/pi-command-palette-core#readme",

@@ -1,36 +1,32 @@
 name: Publish
-
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: publish
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  id-token: write  # OIDC for npm trusted publishing
+  contents: read
 
 jobs:
   tests:
-    # Gate publishing on the monorepo test suite (typecheck + workspace
-    # tests across OSes) — see test.yml, also run on PRs.
     uses: ./.github/workflows/test.yml
 
   publish:
+    if: github.ref == 'refs/heads/main'
     needs: tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-
-      - name: Detect changes and publish
-        run: node .github/scripts/auto-publish.mjs
-
-
+      - run: node .github/scripts/auto-publish.mjs --publish

@@ -67,7 +67,7 @@ npm install
 
 ## Publish
 
-Fully automated via GitHub Actions on push to `main`.
+GitHub Actions publishes after tests pass on a push to `main` or a manual **Publish** run on `main`. Configure an npm trusted publisher for each package using `d3ara1n/pi-extensions` and `publish.yml`. The job uses GitHub OIDC and publishes with provenance.
 
 Uses [Conventional Commits](https://www.conventionalcommits.org/):
 
@@ -75,7 +75,11 @@ Uses [Conventional Commits](https://www.conventionalcommits.org/):
 |--------|-------------|
 | `feat(<scope>): ...` | minor |
 | `fix(<scope>): ...` | patch |
-| `feat(<scope>)!: ...` or `BREAKING CHANGE:` | major |
-| `chore:`, `docs:`, `refactor:` | no publish |
+| Scoped commit with `!` or a `BREAKING CHANGE:` footer | major |
+| Other commits | no publish |
 
-Scope must match the package directory name (e.g. `pi-context-include`).
+Scopes match package directories (e.g. `pi-context-include`); separate multiple scopes with commas. The highest applicable impact since a package's last release wins once.
+
+Keep source `package.json` versions at `0.0.0`. Use `"private": true` for packages still under development. A first release counts changes from the commit that makes the package public, inclusive. A `feat` in that commit gives `0.1.0`. The release version is stamped only for npm publication. Tags such as `@d3ara1n/pi-scout@2.1.0` identify the source; no version commit is pushed to `main`.
+
+Run `node .github/scripts/auto-publish.mjs` with full history and tags to preview releases from committed changes. The highest stable release tag must agree with npm `latest`. If a tag push fails after npm publication, verify the published source and restore its missing tag before rerunning.

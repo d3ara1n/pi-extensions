@@ -15,7 +15,7 @@
 packages/        Extension and library packages — each subdirectory is an independently published npm package
   pi-xxx/        Directory name matches the package name (@d3ara1n/pi-xxx)
 plans/           Design documents
-publish.{js,sh}  Release scripts
+.github/scripts/ Release planning and publication
 ```
 
 A package uses the same base name everywhere (with predictable casing/prefix transforms for the last two):
@@ -77,12 +77,14 @@ Agent-Harness: pi (https://pi.dev)
 
 ### Automated Releases
 
-Pushing to `main` triggers automated GitHub Actions publishing:
+Pushes to `main` and manual runs of **Publish** on `main` can publish. Keep source versions at `0.0.0`; the publisher stamps the npm package, not the branch. Set `private: true` until ready. Scope by package directory (comma-separated for multiple packages):
 
 - `feat` → minor
 - `fix` → patch
 - `!` or `BREAKING CHANGE` → major
 - Other types do not trigger a release
+
+See [Publish](README.md#publish) for the release boundary and npm setup. Run `node --test .github/scripts/auto-publish.test.mjs .github/scripts/release-records.integration.test.mjs` for changes to publication logic.
 
 ---
 
